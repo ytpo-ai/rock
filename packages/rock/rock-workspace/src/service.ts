@@ -1,12 +1,12 @@
 /**
  * Durable Rock workspace store: owns the local employee workspace root and the
- * task archive skeleton (`tasks/` + `projects/<projectId>/tasks/`). State and
+ * task archive skeleton (`.tasks/` + `projects/<projectId>/.tasks/`). State and
  * the mirrored project list persist as small JSON files beside the connector
  * key.
  *
  * @module @rock/rock-workspace/service
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { ProjectDirOverrides, WorkspaceProject, WorkspaceState } from './types.ts'
@@ -29,6 +29,7 @@ export class WorkspaceService {
     this.state = readState(options.workspacePath)
     this.projects = readProjects(options.workspacePath)
     this.dirs = new Map(Object.entries(readProjectDirs(options.workspacePath)))
+    this.migrateLegacyTasks()
   }
 
   /** The persisted workspace state, or null when not yet initialized. */
@@ -50,11 +51,14 @@ export class WorkspaceService {
   initialize(rootPath: string): WorkspaceState {
     const absolute = resolve(expandHome(rootPath))
     if (absolute.length === 0) throw new Error('workspace root must be non-empty')
-    mkdirSync(join(absolute, 'tasks'), { recursive: true })
-    mkdirSync(join(absolute, 'projects'), { recursive: true })
     const next: WorkspaceState = { rootPath: absolute, initializedAt: new Date().toISOString() }
     this.state = next
     persistState(this.options.workspacePath, next)
+    // Migrate any legacy `tasks/` tree before creating `.tasks/`, so a re-point
+    // to an existing directory keeps its history instead of stranding it.
+    this.migrateLegacyTasks()
+    mkdirSync(join(absolute, '.tasks'), { recursive: true })
+    mkdirSync(join(absolute, 'projects'), { recursive: true })
     return next
   }
 
@@ -69,9 +73,9 @@ export class WorkspaceService {
     const root = this.requireRoot()
     assertSegment(taskId, 'taskId')
     if (projectId) {
-      return join(this.effectiveProjectDir(projectId), 'tasks', `${taskId}.jsonl`)
+      return join(this.effectiveProjectDir(projectId), '.tasks', `${taskId}.jsonl`)
     }
-    return join(root, 'tasks', `${taskId}.jsonl`)
+    return join(root, '.tasks', `${taskId}.jsonl`)
   }
 
   /** Absolute project workspace directory for a task's owning project (created when absent). */
@@ -85,10 +89,10 @@ export class WorkspaceService {
     return join(root, 'projects', this.projectDirName(projectId))
   }
 
-  /** The effective project directory (override wins, else the default), created with a `tasks/` skeleton. */
+  /** The effective project directory (override wins, else the default), created with a `.tasks/` skeleton. */
   projectDir(projectId: string): string {
     const dir = this.effectiveProjectDir(projectId)
-    mkdirSync(join(dir, 'tasks'), { recursive: true })
+    mkdirSync(join(dir, '.tasks'), { recursive: true })
     return dir
   }
 
@@ -114,19 +118,19 @@ export class WorkspaceService {
     } else {
       const absolute = resolve(expandHome(trimmed))
       this.dirs.set(projectId, absolute)
-      mkdirSync(join(absolute, 'tasks'), { recursive: true })
+      mkdirSync(join(absolute, '.tasks'), { recursive: true })
     }
     persistProjectDirs(this.options.workspacePath, Object.fromEntries(this.dirs))
     return this.projectDir(projectId)
   }
 
-  /** Mirror the cloud project list as `projects/<dir>/tasks/` directories. */
+  /** Mirror the cloud project list as `projects/<dir>/.tasks/` directories. */
   syncProjects(projects: WorkspaceProject[]): WorkspaceProject[] {
     const root = this.requireRoot()
     for (const project of projects) {
       const dir = project.slug?.trim() || project.id
       assertSegment(dir, 'projectDir')
-      mkdirSync(join(root, 'projects', dir, 'tasks'), { recursive: true })
+      mkdirSync(join(root, 'projects', dir, '.tasks'), { recursive: true })
     }
     this.projects = projects
     persistProjects(this.options.workspacePath, projects)
@@ -158,6 +162,18 @@ export class WorkspaceService {
       throw new Error('rock workspace is not initialized; complete onboarding first')
     }
     return this.state.rootPath
+  }
+
+  /** Rename legacy `tasks/` directories to `.tasks/` (idempotent, keeps existing history). */
+  private migrateLegacyTasks(): void {
+    const root = this.state?.rootPath
+    if (root === undefined) return
+    migrateTasksDir(root)
+    const projectsDir = join(root, 'projects')
+    if (!existsSync(projectsDir)) return
+    for (const name of readdirSync(projectsDir)) {
+      migrateTasksDir(join(projectsDir, name))
+    }
   }
 }
 
@@ -211,6 +227,13 @@ function expandHome(p: string): string {
   if (p === '~') return homedir()
   if (p.startsWith('~/') || p.startsWith('~\\')) return join(homedir(), p.slice(2))
   return p
+}
+
+/** Rename a directory's legacy `tasks/` child to `.tasks/` when the target is absent. */
+function migrateTasksDir(dir: string): void {
+  const legacy = join(dir, 'tasks')
+  const target = join(dir, '.tasks')
+  if (existsSync(legacy) && !existsSync(target)) renameSync(legacy, target)
 }
 
 /** Reject a path segment that could escape the archive tree. */

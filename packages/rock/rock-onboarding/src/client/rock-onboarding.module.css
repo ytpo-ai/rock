@@ -32,3 +32,33 @@
   color: var(--dsw-alias-label-danger, var(--dsw-alias-label-secondary));
   font-size: 13px;
 }
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.value {
+  color: var(--dsw-alias-label-primary, var(--dsw-alias-label-secondary));
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.confirm {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, var(--dsw-alias-label-primary));
+  font-size: 13px;
+}

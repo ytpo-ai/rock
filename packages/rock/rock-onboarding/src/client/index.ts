@@ -4,11 +4,13 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import remote from '@rock/rock-onboarding/remote'
 import { NS, en, zh } from './locales.ts'
 import type { RockOnboardingKey } from './locales.ts'
 import { OnboardingWizard, type OnboardingWizardInjected } from './OnboardingWizard.tsx'
+import { ConnectorSection, type ConnectorSectionInjected } from './ConnectorSection.tsx'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap { 'rock-onboarding': RockOnboardingKey }
@@ -40,6 +42,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
 /** Register the locale dictionary and the onboarding wizard overlay. */
 function registerOverlay(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'rock-onboarding: dictionaries')
+  const t = ctx.locale.bind(NS)
 
   const inject = (): OnboardingWizardInjected => ({
     remote: ctx.remote.rockOnboarding,
@@ -49,4 +52,12 @@ function registerOverlay(ctx: Context): void {
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'rock-onboarding.add-key', locale: NS, inject,
   }, OnboardingWizard))
+
+  const sectionInject = (): ConnectorSectionInjected => ({
+    remote: ctx.remote.rockOnboarding,
+  })
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section', id: 'rock-connector', order: 20, locale: NS,
+    label: () => t('settings.nav'), inject: sectionInject,
+  }, ConnectorSection))
 }

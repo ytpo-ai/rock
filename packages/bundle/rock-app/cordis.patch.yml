@@ -94,6 +94,30 @@
   config:
     showNewSession: false
 
+# ── suppress the official DeepSeek route's model listing + onboarding prompt ──
+# Rock routes its LLM traffic through seagull-cloud; the official DeepSeek route
+# stays available but with a pinned static catalog, so neither startup nor the
+# Models page issues a `GET https://api.deepseek.com/models` listing.
+- id: llm-deepseek
+  config:
+    models:
+      - id: deepseek-flash
+        name: DeepSeek-V4.1-Flash
+        description: Fast everyday model (pinned catalog).
+        contextWindow: 1048576
+        inputModalities: [text, image]
+        systemPromptUpdate: in-history
+        toolUpdate: addition-only
+      - id: deepseek-v4-pro
+        name: DeepSeek-V4-Pro
+        description: Stronger agentic coding and difficult reasoning (pinned catalog).
+        contextWindow: 1048576
+# The DeepSeek "add a model" first-run dialog is product-onboarding chrome, not
+# a Rock path; keep the provider but never auto-prompt for it.
+- id: ui-settings-models
+  config:
+    credentialOnboarding: false
+
 - insert:
     # ── codex + DSH subagent providers ──
     # Each delegation spawns one unattended backend in the parent workspace. The

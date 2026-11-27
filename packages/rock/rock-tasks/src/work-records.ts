@@ -1,7 +1,7 @@
 /**
  * Durable per-task archive store. It writes one append-only JSONL file per
- * task under the Rock workspace (`tasks/<taskId>.jsonl` or
- * `projects/<projectId>/tasks/<taskId>.jsonl`), recording the task definition
+ * task under the Rock workspace (`.tasks/<taskId>.jsonl` or
+ * `projects/<projectId>/.tasks/<taskId>.jsonl`), recording the task definition
  * snapshot, the execution events, and the terminal task receipt, and it scans
  * the workspace tree to index history for the task-detail and history panels.
  *
@@ -340,7 +340,7 @@ function toIndexEntry(task: TaskSummary, createdAt: number): ArchivedTaskSummary
 /** Walk the workspace tree and return every task archive file path. */
 function scanTaskFiles(root: string): string[] {
   const files: string[] = []
-  const globalDir = join(root, 'tasks')
+  const globalDir = join(root, '.tasks')
   if (existsSync(globalDir)) {
     for (const name of readdirSync(globalDir)) {
       if (name.endsWith('.jsonl')) files.push(join(globalDir, name))
@@ -349,7 +349,7 @@ function scanTaskFiles(root: string): string[] {
   const projectsDir = join(root, 'projects')
   if (existsSync(projectsDir)) {
     for (const projectName of readdirSync(projectsDir)) {
-      const projectTasksDir = join(projectsDir, projectName, 'tasks')
+      const projectTasksDir = join(projectsDir, projectName, '.tasks')
       if (existsSync(projectTasksDir)) {
         for (const name of readdirSync(projectTasksDir)) {
           if (name.endsWith('.jsonl')) files.push(join(projectTasksDir, name))

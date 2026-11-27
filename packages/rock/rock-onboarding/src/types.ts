@@ -20,3 +20,11 @@ export interface ConnectorKeyRecord extends ConnectorIdentity {
   /** Raw `sk-connector-*` key, stored locally on the workbench. */
   key: string
 }
+
+/** Masked connector-key facts shown in the settings page (never the raw key). */
+export interface ConnectorKeyView extends ConnectorIdentity {
+  /** Seagull backend base URL. */
+  baseUrl: string
+  /** Masked raw key (e.g. `sk-connector-***`). */
+  maskedKey: string
+}

@@ -34,6 +34,21 @@ describe('ConnectorKeyService', () => {
     expect(reloaded.getIdentity()).toEqual({ clientId: 'client-1', employeeId: 'emp-1' })
   })
 
+  it('exposes a masked key view without the raw key', async () => {
+    const service = new ConnectorKeyService({
+      keyPath: join(dir, 'connector-key.json'),
+      resolve: async () => ({ clientId: 'client-1', employeeId: 'emp-1' }),
+    })
+    await service.addKey('http://localhost:3000', 'sk-connector-abc123')
+    expect(service.getKeyView()).toEqual({
+      baseUrl: 'http://localhost:3000',
+      maskedKey: 'sk-conne***',
+      clientId: 'client-1',
+      employeeId: 'emp-1',
+    })
+    expect(service.getKeyView()).not.toHaveProperty('key')
+  })
+
   it('rejects an empty base URL or key, and an invalid key', async () => {
     const service = new ConnectorKeyService({
       keyPath: join(dir, 'connector-key.json'),

@@ -16,7 +16,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { ConnectorKeyService } from './service.ts'
-import type { ConnectorIdentity, ConnectorKeyRecord } from './types.ts'
+import type { ConnectorIdentity, ConnectorKeyRecord, ConnectorKeyView } from './types.ts'
 
 export type * from './types.ts'
 
@@ -55,6 +55,12 @@ export default class RockOnboardingController extends TypertRemoteService {
   @Remote
   getIdentity(): ConnectorIdentity | null {
     return this.service.getIdentity()
+  }
+
+  /** Masked key facts for the settings page, or null when no key has been added. */
+  @Remote
+  getKeyView(): ConnectorKeyView | null {
+    return this.service.getKeyView()
   }
 
   /** Host-side read of the stored record (no Remote serialization). */

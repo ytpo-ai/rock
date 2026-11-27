@@ -16,8 +16,8 @@ function event(type: string, data: unknown): SessionEvent {
 function makeStore(root: string): TaskArchiveStore {
   return new TaskArchiveStore({
     resolvePath: (taskId, projectId) => projectId
-      ? join(root, 'projects', projectId, 'tasks', `${taskId}.jsonl`)
-      : join(root, 'tasks', `${taskId}.jsonl`),
+      ? join(root, 'projects', projectId, '.tasks', `${taskId}.jsonl`)
+      : join(root, '.tasks', `${taskId}.jsonl`),
     rootPath: () => root,
     indexPath: join(root, 'archive-index.json'),
   })
@@ -43,7 +43,7 @@ describe('TaskArchiveStore', () => {
       const store = makeStore(dir)
       store.openTask(task(), 'bot-1', 's1')
 
-      const path = join(dir, 'tasks', 'task-1.jsonl')
+      const path = join(dir, '.tasks', 'task-1.jsonl')
       const lines = readFileSync(path, 'utf8').trim().split('\n')
       expect(JSON.parse(lines[0]!).type).toBe('task')
       expect(JSON.parse(lines[1]!).type).toBe('task.definition')
@@ -62,7 +62,7 @@ describe('TaskArchiveStore', () => {
       const store = makeStore(dir)
       store.openTask(task(), 'bot-1', 's1', '/workspace/projects/demo')
 
-      const path = join(dir, 'tasks', 'task-1.jsonl')
+      const path = join(dir, '.tasks', 'task-1.jsonl')
       const header = JSON.parse(readFileSync(path, 'utf8').split('\n')[0]!)
       expect(header.cwd).toBe('/workspace/projects/demo')
     } finally {
@@ -121,12 +121,12 @@ describe('TaskArchiveStore', () => {
     }
   })
 
-  it('routes project tasks under projects/<projectId>/tasks/', async () => {
+  it('routes project tasks under projects/<projectId>/.tasks/', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'rock-tasks-'))
     try {
       const store = makeStore(dir)
       store.openTask(task({ projectId: 'proj-a' }), 'bot-1', 's1')
-      expect(existsSync(join(dir, 'projects', 'proj-a', 'tasks', 'task-1.jsonl'))).toBe(true)
+      expect(existsSync(join(dir, 'projects', 'proj-a', '.tasks', 'task-1.jsonl'))).toBe(true)
       expect(store.list('task-1')).toHaveLength(2)
     } finally {
       await rm(dir, { recursive: true, force: true })
@@ -180,7 +180,7 @@ describe('TaskArchiveStore', () => {
       expect(store.listArchived()).toHaveLength(1)
 
       // Simulate an external deletion, then replay should drop the entry.
-      await rm(join(dir, 'tasks', 'task-1.jsonl'))
+      await rm(join(dir, '.tasks', 'task-1.jsonl'))
       const revived = makeStore(dir)
       revived.replay()
       expect(revived.listArchived()).toEqual([])

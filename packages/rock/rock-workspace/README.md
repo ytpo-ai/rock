@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## Summary
 
-Owns the local employee workspace root used as the working directory for all Rock task sessions and as the root of the task archive tree. First use initializes a default root (`~/Documents/SeagullWorkspace`); the archive skeleton is `<root>/tasks/` for tasks without a project and `<root>/projects/<projectId>/tasks/` for project tasks. The mirrored Seagull project list (id → name) persists beside the workspace state, and a per-workbench directory override per project persists in `project-dirs.json`.
+Owns the local employee workspace root used as the working directory for all Rock task sessions and as the root of the task archive tree. First use initializes a default root (`~/Documents/SeagullWorkspace`); the archive skeleton is `<root>/.tasks/` for tasks without a project and `<root>/projects/<projectId>/.tasks/` for project tasks. On load, legacy `tasks/` directories are migrated to `.tasks/` (idempotent, preserving history). The mirrored Seagull project list (id → name) persists beside the workspace state, and a per-workbench directory override per project persists in `project-dirs.json`.
 
 ## Use this package
 

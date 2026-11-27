@@ -1,6 +1,6 @@
 /**
  * Rock workspace plugin: owns the local employee workspace root that hosts the
- * task archive tree (`tasks/` + `projects/<projectId>/tasks/`) and resolves
+ * task archive tree (`.tasks/` + `projects/<projectId>/.tasks/`) and resolves
  * per-task archive paths for the rest of the Rock composition.
  *
  * ```yaml

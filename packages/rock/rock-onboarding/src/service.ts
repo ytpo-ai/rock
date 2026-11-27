@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { ConnectorIdentity, ConnectorKeyRecord } from './types.ts'
+import type { ConnectorIdentity, ConnectorKeyRecord, ConnectorKeyView } from './types.ts'
 
 /** Constructor options owned by the plugin's `apply`. */
 export interface ConnectorKeyServiceOptions {
@@ -34,6 +34,17 @@ export class ConnectorKeyService {
   getIdentity(): ConnectorIdentity | null {
     if (this.record === null) return null
     return { clientId: this.record.clientId, employeeId: this.record.employeeId }
+  }
+
+  /** Masked key facts for the settings page, or null when no key has been added yet. */
+  getKeyView(): ConnectorKeyView | null {
+    if (this.record === null) return null
+    return {
+      baseUrl: this.record.baseUrl,
+      maskedKey: maskKey(this.record.key),
+      clientId: this.record.clientId,
+      employeeId: this.record.employeeId,
+    }
   }
 
   /** Validate a base URL + pasted key, persist them, and return the resolved identity. */
@@ -79,4 +90,11 @@ function validRecord(value: unknown): value is ConnectorKeyRecord {
     && typeof record.key === 'string' && record.key.length > 0
     && typeof record.clientId === 'string' && record.clientId.length > 0
     && typeof record.employeeId === 'string' && record.employeeId.length > 0
+}
+
+/** Mask a raw connector key to a short, stable prefix plus ellipsis. */
+function maskKey(key: string): string {
+  const trimmed = key.trim()
+  if (trimmed.length <= 8) return '***'
+  return `${trimmed.slice(0, 8)}***`
 }
