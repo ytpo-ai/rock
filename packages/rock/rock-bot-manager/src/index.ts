@@ -503,6 +503,15 @@ export default class RockBotController extends TypertRemoteService {
       return
     }
     try {
+      let deployBot = bot
+      if (bot.deployMcp) {
+        const mcp = await this.resolveMcpChecklist(bot.id)
+        if (mcp === null) {
+          this.settleDeploy(bot.id, 'failed', 'failed to resolve bot MCP key (connector key unavailable or mcp-key endpoint failed)')
+          return
+        }
+        deployBot = { ...bot, mcp }
+      }
       const preset = await agentPresets.resolve(ASSISTANT_PRESET)
       await using scope = await agentPresets.acquireScope(preset.id)
       void scope
@@ -524,7 +533,7 @@ export default class RockBotController extends TypertRemoteService {
         })
       }
       handle.agent.followup(createUserMessage({
-        content: [{ type: 'text', text: deployPrompt(bot) }],
+        content: [{ type: 'text', text: deployPrompt(deployBot) }],
         source: { kind: 'user' },
       }))
     } catch (error) {
@@ -686,9 +695,38 @@ export default class RockBotController extends TypertRemoteService {
     }
   }
 
+  /**
+   * Resolve the MCP endpoint URL + bot key for one bot via the connector-authorized
+   * `/v1/bots/{id}/mcp-key` endpoint; null when the connector key is unavailable or the call fails.
+   */
+  private async resolveMcpChecklist(agentBotId: string): Promise<{ mcpUrl: string; mcpApiKey: string } | null> {
+    const record = this.optionalOnboarding()?.getRecord()
+    if (record === null || record === undefined || record.baseUrl.length === 0 || record.key.length === 0) {
+      return null
+    }
+    const endpoint = `${record.baseUrl}/v1/bots/${encodeURIComponent(agentBotId)}/mcp-key`
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${record.key}` },
+      })
+      if (!response.ok) {
+        this.ctx.logger.warn(`rock-bot-manager: mcp-key fetch failed HTTP ${response.status} for ${agentBotId}`)
+        return null
+      }
+      const body = (await response.json()) as { data?: { apiKey?: string } }
+      const apiKey = body.data?.apiKey
+      if (typeof apiKey !== 'string' || apiKey.length === 0) return null
+      return { mcpUrl: `${record.baseUrl}/v1/mcp`, mcpApiKey: apiKey }
+    } catch (error) {
+      this.ctx.logger.warn(`rock-bot-manager: mcp-key fetch failed for ${agentBotId}: ${messageOf(error)}`)
+      return null
+    }
+  }
+
   /** The optional onboarding service, structurally typed to avoid a package cycle. */
-  private optionalOnboarding(): { getRecord(): { employeeId: string } | null } | undefined {
-    return this.ctx.get('rockOnboarding') as { getRecord(): { employeeId: string } | null } | undefined
+  private optionalOnboarding(): { getRecord(): { baseUrl: string; key: string; employeeId: string } | null } | undefined {
+    return this.ctx.get('rockOnboarding') as { getRecord(): { baseUrl: string; key: string; employeeId: string } | null } | undefined
   }
 
   /** The optional identity service, structurally typed to avoid a package cycle. */
@@ -843,6 +881,8 @@ interface ResolvedDeployBot {
   checklist: LlmProxyChecklist
   /** Whether to also deploy the bot's MCP tools (user-confirmed at deploy time). */
   deployMcp: boolean
+  /** MCP endpoint URL + bot key, resolved only when {@link deployMcp} is true. */
+  mcp?: { mcpUrl: string; mcpApiKey: string }
 }
 
 /** Build the deployment task prompt from the bot's checklist + config skill. */
@@ -850,10 +890,11 @@ function deployPrompt(bot: ResolvedDeployBot): string {
   const mcpLine = bot.deployMcp
     ? '本次需要同时部署该 bot 的 MCP 工具。'
     : '本次**不**部署该 bot 的 MCP 工具，仅部署执行工具配置。'
+  const checklist = bot.mcp === undefined ? bot.checklist : { ...bot.checklist, mcp: bot.mcp }
   return [
     `部署 Bot【${bot.name}】到 ${bot.toolType}。`,
     '部署清单（唯一来源，直接使用，不要猜值）：',
-    JSON.stringify(bot.checklist, null, 2),
+    JSON.stringify(checklist, null, 2),
     mcpLine,
     `请先用 skill_get 加载 skill "${bot.skillSlug}"，严格按其步骤写配置并重启；完成后按 skill 的回报格式输出一行 JSON。`,
   ].join('\n')
