@@ -717,7 +717,7 @@ export default class RockBotController extends TypertRemoteService {
       const body = (await response.json()) as { data?: { apiKey?: string } }
       const apiKey = body.data?.apiKey
       if (typeof apiKey !== 'string' || apiKey.length === 0) return null
-      return { mcpUrl: `${record.baseUrl}/v1/mcp`, mcpApiKey: apiKey }
+      return { mcpUrl: `${record.baseUrl}/api/mcp`, mcpApiKey: apiKey }
     } catch (error) {
       this.ctx.logger.warn(`rock-bot-manager: mcp-key fetch failed for ${agentBotId}: ${messageOf(error)}`)
       return null
