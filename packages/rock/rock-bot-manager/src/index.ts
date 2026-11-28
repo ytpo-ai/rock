@@ -407,12 +407,12 @@ export default class RockBotController extends TypertRemoteService {
 
   /** Queue one bot's deployment to its bound execution backend and start the queue. */
   @Remote
-  async deployBot(id: string, wireProtocol?: string): Promise<void> {
+  async deployBot(id: string, wireProtocol?: string, deployMcp?: boolean): Promise<void> {
     if (this.deployState.running) {
       throw new RemoteError('rockBots/invalid', 'a deployment batch is already running', {})
     }
     await this.refreshIdentity()
-    const bot = this.requireDeployBot(id, wireProtocol)
+    const bot = this.requireDeployBot(id, wireProtocol, deployMcp ?? false)
     this.deployQueue = [bot]
     this.deployState = { running: true, total: 1, done: 0 }
     void this.runDeployQueue()
@@ -438,7 +438,7 @@ export default class RockBotController extends TypertRemoteService {
   }
 
   /** Resolve the deployable surface (name/tool/skill/checklist) for one bot, or undefined. */
-  private resolveDeployBot(id: string, wireProtocol?: string): ResolvedDeployBot | undefined {
+  private resolveDeployBot(id: string, wireProtocol?: string, deployMcp = false): ResolvedDeployBot | undefined {
     const resolved = this.resolveDebugBot(id)
     if (resolved.kind !== 'ok') return undefined
     const bot = resolved.bot
@@ -446,7 +446,7 @@ export default class RockBotController extends TypertRemoteService {
     if (skillSlug === undefined) return undefined
     const checklist = this.getLlmProxy(bot.id, wireProtocol)
     if (checklist === null) return undefined
-    return { id: bot.id, name: bot.name, toolType: bot.toolType, skillSlug, checklist }
+    return { id: bot.id, name: bot.name, toolType: bot.toolType, skillSlug, checklist, deployMcp }
   }
 
   /**
@@ -454,13 +454,13 @@ export default class RockBotController extends TypertRemoteService {
    * `unknown` for an id outside the three sources, `unbound` before the user
    * binds an execution backend, and `invalid` for a backend without a deploy skill.
    */
-  private requireDeployBot(id: string, wireProtocol?: string): ResolvedDeployBot {
+  private requireDeployBot(id: string, wireProtocol?: string, deployMcp = false): ResolvedDeployBot {
     const resolved = this.resolveDebugBot(id)
     if (resolved.kind === 'unknown') throw new RemoteError('rockBots/unknown', `no bot with id "${id}"`, {})
     if (resolved.kind === 'unbound') {
       throw new RemoteError('rockBots/unbound', `bot "${resolved.name}" has no execution backend; bind one before deploying`, {})
     }
-    const bot = this.resolveDeployBot(id, wireProtocol)
+    const bot = this.resolveDeployBot(id, wireProtocol, deployMcp)
     if (bot === undefined) {
       throw new RemoteError('rockBots/invalid', `bot "${id}" cannot be deployed (no relay checklist or deploy skill)`, {})
     }
@@ -841,14 +841,20 @@ interface ResolvedDeployBot {
   toolType: string
   skillSlug: string
   checklist: LlmProxyChecklist
+  /** Whether to also deploy the bot's MCP tools (user-confirmed at deploy time). */
+  deployMcp: boolean
 }
 
 /** Build the deployment task prompt from the bot's checklist + config skill. */
 function deployPrompt(bot: ResolvedDeployBot): string {
+  const mcpLine = bot.deployMcp
+    ? '本次需要同时部署该 bot 的 MCP 工具。'
+    : '本次**不**部署该 bot 的 MCP 工具，仅部署执行工具配置。'
   return [
     `部署 Bot【${bot.name}】到 ${bot.toolType}。`,
     '部署清单（唯一来源，直接使用，不要猜值）：',
     JSON.stringify(bot.checklist, null, 2),
+    mcpLine,
     `请先用 skill_get 加载 skill "${bot.skillSlug}"，严格按其步骤写配置并重启；完成后按 skill 的回报格式输出一行 JSON。`,
   ].join('\n')
 }

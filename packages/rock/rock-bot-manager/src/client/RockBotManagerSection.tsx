@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import {
-  Button, IconAgentPresetOutlineRegular, IconCloseOutlineRegular, IconEditOutlineRegular, IconEllipsisOutlineRegular,
+  Button, Checkbox, IconAgentPresetOutlineRegular, IconCloseOutlineRegular, IconEditOutlineRegular, IconEllipsisOutlineRegular,
   IconInspectOutlineRegular, IconLinkOutlineRegular, IconPlayOutlineRegular, IconPlusOutlineRegular,
   IconRefreshOutlineRegular, IconRightUpOutlineRegular, IconSearchOutlineRegular, IconTrashOutlineRegular,
   IconUploadOutlineRegular,
@@ -88,7 +88,7 @@ export interface RockBotManagerSectionInjected {
     getLlmProxy(id: string): Promise<RemoteResult<LlmProxyChecklist | null>>
     listDeployableBots(): Promise<RemoteResult<BotDeploymentRow[]>>
     deploymentState(): Promise<RemoteResult<BotDeployState>>
-    deployBot(id: string, wireProtocol?: string): Promise<RemoteResult<void>>
+    deployBot(id: string, wireProtocol?: string, deployMcp?: boolean): Promise<RemoteResult<void>>
     deployAll(): Promise<RemoteResult<void>>
   }
   openSession: (sessionId: string) => void
@@ -144,6 +144,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
   const [deployBatchIds, setDeployBatchIds] = useState<readonly string[]>([])
   const [deployConfirm, setDeployConfirm] = useState<BotRow | null>(null)
   const [deployProtocol, setDeployProtocol] = useState<WireProtocol>('chat-completions')
+  const [deployMcp, setDeployMcp] = useState(false)
   const [protocolMenu, setProtocolMenu] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [pendingDeploy, setPendingDeploy] = useState<{ kind: 'all' } | { kind: 'bot'; id: string } | null>(null)
@@ -418,6 +419,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
   /** Open the single-bot deploy confirmation, pre-selecting the bot's default wire protocol. */
   const openDeployConfirm = (bot: BotRow): void => {
     setDeployProtocol(defaultWireProtocol(bot.supportedProtocols))
+    setDeployMcp(false)
     setDeployConfirm(bot)
   }
 
@@ -425,7 +427,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
   const deployOne = (bot: BotRow): void => {
     setDeployConfirm(null)
     setPendingDeploy({ kind: 'bot', id: bot.id })
-    void remote.deployBot(bot.id, deployProtocol).then((result) => {
+    void remote.deployBot(bot.id, deployProtocol, deployMcp).then((result) => {
       setPendingDeploy(null)
       if (result.ok) {
         showToast(t('toast.deploy.started'), true)
@@ -832,6 +834,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
                 />
               </div>
             )}
+            <Checkbox checked={deployMcp} onChange={setDeployMcp} label={t('deploy.confirm.mcp')} />
             <p className={css.confirmWarning}>{t('deploy.confirm.warning')}</p>
           </div>
         </Modal>
