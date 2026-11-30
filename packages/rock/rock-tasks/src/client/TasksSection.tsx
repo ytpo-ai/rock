@@ -545,7 +545,8 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
       }
       if (typeFilter !== '' && task.type !== typeFilter) continue
       if (projectFilter !== '' && task.projectId !== projectFilter) continue
-      if (task.type === 'task' && task.executorId.length === 0) {
+      const unassigned = task.assignee === undefined || task.assignee === ''
+      if (task.type === 'task' && task.executorId.length === 0 && unassigned) {
         pool.push(task)
         continue
       }
