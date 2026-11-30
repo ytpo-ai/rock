@@ -80,6 +80,8 @@ export interface CloudProviderConfig {
 export interface CloudLlmAdapterOptions {
   /** Provider routes keyed by the id passed to `GenerateOptions.provider`. */
   providers: Record<string, CloudProviderConfig>
+  /** Resolve the relay route's base URL at request time; undefined falls back to the configured baseUrl. */
+  resolveBaseUrl?: () => string | undefined
   /** Resolve the Rock connector key for `relay` routes; undefined means the route has no key yet. */
   resolveConnectorKey?: () => string | undefined
   /** Resolve a relay bot's bound channel wire protocols; undefined means unknown. */
@@ -503,9 +505,12 @@ export class CloudLlmAdapter extends LlmAdapter {
     const protocol: WireProtocol = relay
       ? preferredWireProtocol(this.config.resolveSupportedProtocols?.(agentId ?? ''))
       : 'chat-completions'
+    // A relay route follows the employee's onboarding base URL at request time,
+    // so the LLM call lands on the same gateway the employee connected to.
+    const baseUrl = relay ? (this.config.resolveBaseUrl?.() ?? route.baseUrl) : route.baseUrl
     const url = relay
-      ? `${route.baseUrl.replace(/\/$/, '')}/v1/bots/${agentId ?? ''}${WIRE_PROTOCOL_PATH[protocol]}`
-      : `${route.baseUrl.replace(/\/$/, '')}/v1/chat/completions`
+      ? `${baseUrl.replace(/\/$/, '')}/v1/bots/${agentId ?? ''}${WIRE_PROTOCOL_PATH[protocol]}`
+      : `${baseUrl.replace(/\/$/, '')}/v1/chat/completions`
     const apiKey = relay ? this.config.resolveConnectorKey?.() : route.apiKey
     const headers = new Headers()
     headers.set('content-type', 'application/json')

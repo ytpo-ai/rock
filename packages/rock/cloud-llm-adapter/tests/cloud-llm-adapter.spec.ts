@@ -178,6 +178,25 @@ describe('CloudLlmAdapter', () => {
     expect(String((init.headers as Headers).get('authorization'))).toBe('Bearer sk-connector-test')
   })
 
+  it('prefers the runtime relay base URL over the configured provider baseUrl', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse([
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}',
+    ]))
+    vi.stubGlobal('fetch', fetchMock)
+    const relayAdapter = new CloudLlmAdapter({
+      providers: {
+        'seagull-cloud': { baseUrl: 'http://cloud.test', defaultModel: 'seagull-relay', relay: true },
+      },
+      resolveBaseUrl: () => 'http://127.0.0.1:3100',
+      resolveConnectorKey: () => 'sk-connector-test',
+    })
+
+    for await (const _ of relayAdapter.stream(options({ agentId: '69b63932c694637f7b9f5900' }))) { /* drain */ }
+
+    const [url] = fetchMock.mock.calls[0]! as [string, RequestInit]
+    expect(url).toBe('http://127.0.0.1:3100/v1/bots/69b63932c694637f7b9f5900/chat/completions')
+  })
+
   it('carries cache reads from OpenAI prompt_tokens_details as a disjoint bucket', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sseResponse([
       'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":null}]}',

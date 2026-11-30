@@ -151,6 +151,10 @@ export function apply(ctx: Context, config: Config): void {
 
   const adapter = new CloudLlmAdapter({
     providers,
+    resolveBaseUrl: () => {
+      const onboarding = ctx.get('rockOnboarding') as { getRecord(): { baseUrl: string } | null } | undefined
+      return onboarding?.getRecord()?.baseUrl
+    },
     resolveConnectorKey: () => {
       const onboarding = ctx.get('rockOnboarding') as { getRecord(): { key: string } | null } | undefined
       return onboarding?.getRecord()?.key

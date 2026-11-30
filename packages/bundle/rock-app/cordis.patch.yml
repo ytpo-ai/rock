@@ -159,7 +159,7 @@
       config:
         providers:
           seagull-cloud:
-            baseUrl: !!js "process.env.SEAGULL_CLOUD_BASE_URL || 'http://127.0.0.1:3000'"
+            baseUrl: !!js "process.env.SEAGULL_CLOUD_BASE_URL || 'http://127.0.0.1:3100'"
             name: Seagull Cloud
             defaultModel: seagull-relay
             relay: true
