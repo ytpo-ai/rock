@@ -10,13 +10,8 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import remote from '@rock/rock-bot-manager/remote'
 import { NS, en, zh } from './locales.ts'
-import type { RockBotManagerKey } from './locales.ts'
 import { RockBotManagerSection, type RockBotManagerSectionInjected } from './RockBotManagerSection.tsx'
 import { BotsPanelIcon } from './BotsPanelIcon.tsx'
-
-declare module '@deepseek-ai/dsh-client-ui-slots' {
-  interface LocaleNamespaceMap { 'rock-bot-manager': RockBotManagerKey }
-}
 
 /** The id shared by the sidebar entry and the main panel it opens. */
 export const PANEL_ID = 'rock-bots' as MainPanelId

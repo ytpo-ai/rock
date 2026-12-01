@@ -360,3 +360,7 @@ export const zh: Record<RockBotManagerKey, string> = {
   'proxy.copied': '已复制',
   'proxy.failed': '无法生成 LLM 代理配置',
 }
+
+declare module '@deepseek-ai/dsh-client-ui-slots' {
+  interface LocaleNamespaceMap { 'rock-bot-manager': RockBotManagerKey }
+}

@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ComponentProps } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import { RockBotManagerSection } from '../src/client/RockBotManagerSection.tsx'
+import type { BotDeploymentRow, BotRow } from '../src/types.ts'
+
+afterEach(cleanup)
+
+/** Return the key verbatim so assertions target structural copy, not localized text. */
+const t: TranslateNS<'rock-bot-manager'> = key => key
+
+type SectionProps = ComponentProps<typeof RockBotManagerSection>
+
+/** Framework standard seats the section never reads, stubbed to satisfy the slot contract. */
+const standardProps: Omit<SectionProps, 't' | 'remote' | 'openSession'> = {
+  useRemoteAccess: () => true,
+  useSessions: selector => selector({ ids: [], byId: {}, phase: 'ready', projectionsBySession: {} }),
+  useSessionRetainInfo: () => undefined,
+  useSessionAccess: () => true,
+  usePanelInfo: selector => selector({ activePanelId: null }),
+  useResource: () => ({ status: 'none' as const, value: undefined, failure: undefined }),
+  useWorkspaces: selector => selector({ items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null }),
+  useWorkspaceAccess: () => true,
+  useSessionStatus: selector => selector(new Map()),
+  useContextMenu: () => ({ getTriggerProps: () => ({}) }),
+}
+
+/** An empty detection stream: the panel keeps waiting without re-syncing. */
+const emptyDetections = (): AsyncIterable<number> => ({
+  [Symbol.asyncIterator]: async function* () {},
+})
+
+/** Build a remote whose bot list/deployment rows flip once a bind completes. */
+function makeRemote(options: { deployable: boolean }) {
+  let bound = false
+  const unbound: BotRow = {
+    id: 'bot-C',
+    name: 'Bot C',
+    source: 'claimed',
+    canRebind: true,
+    canDelete: false,
+    active: false,
+    supportedProtocols: ['chat-completions'],
+  }
+  const boundBot: BotRow = { ...unbound, tool: { toolType: 'codex' } }
+  const row = (): BotDeploymentRow => ({
+    id: unbound.id,
+    name: unbound.name,
+    ...(bound ? { toolType: 'codex' } : {}),
+    status: 'undeployed',
+    deployable: bound && options.deployable,
+  })
+  return {
+    listBotsUnified: vi.fn(() => Promise.resolve({ ok: true as const, value: [bound ? boundBot : unbound] })),
+    createBot: vi.fn(),
+    updateBot: vi.fn(),
+    removeBot: vi.fn(),
+    rebindBot: vi.fn(() => {
+      bound = true
+      return Promise.resolve({ ok: true as const, value: undefined })
+    }),
+    toolTypes: vi.fn(() => Promise.resolve({ ok: true as const, value: ['codex', 'dsh'] })),
+    installedTools: vi.fn(() => Promise.resolve({ ok: true as const, value: ['codex'] })),
+    watchDetected: emptyDetections,
+    testBot: vi.fn(),
+    testState: vi.fn(() => Promise.resolve({
+      ok: true as const,
+      value: { running: false, progress: { total: 1, detected: 0, steps: 0 } },
+    })),
+    getLlmProxy: vi.fn(() => Promise.resolve({ ok: true as const, value: null })),
+    listDeployableBots: vi.fn(() => Promise.resolve({ ok: true as const, value: [row()] })),
+    deploymentState: vi.fn(() => Promise.resolve({ ok: true as const, value: { running: false, total: 0, done: 0 } })),
+    deployBot: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
+    deployAll: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
+  }
+}
+
+/** Render the section over the given remote and drive the unbound-bot bind flow. */
+async function bindFirstBot(remote: ReturnType<typeof makeRemote>): Promise<void> {
+  render(<RockBotManagerSection t={t} remote={remote} openSession={() => {}} {...standardProps} />)
+
+  const bindButton = await screen.findByRole('button', { name: 'bind.pending' })
+  fireEvent.click(bindButton)
+  fireEvent.click(screen.getByRole('radio', { name: /codex/ }))
+  fireEvent.click(screen.getByText('bind.confirm'))
+}
+
+describe('RockBotManagerSection bind → deploy flow', () => {
+  it('opens the deploy confirmation right after binding a deployable bot', async () => {
+    const remote = makeRemote({ deployable: true })
+    await bindFirstBot(remote)
+
+    expect(remote.rebindBot).toHaveBeenCalledWith('bot-C', 'codex')
+    expect(await screen.findByText('deploy.confirm.title')).toBeTruthy()
+  })
+
+  it('does not open the deploy confirmation when the bound bot is not deployable', async () => {
+    const remote = makeRemote({ deployable: false })
+    await bindFirstBot(remote)
+
+    expect(remote.rebindBot).toHaveBeenCalledWith('bot-C', 'codex')
+    // The bind re-reads the deployment rows, but no deploy dialog appears.
+    await waitFor(() => {
+      expect(remote.listDeployableBots).toHaveBeenCalledTimes(2)
+    })
+    expect(screen.queryByText('deploy.confirm.title')).toBeNull()
+  })
+})

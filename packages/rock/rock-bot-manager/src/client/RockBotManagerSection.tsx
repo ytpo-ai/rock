@@ -20,6 +20,7 @@ import { BotDetailDrawer } from './BotDetailDrawer.tsx'
 import { BotFormDrawer } from './BotFormDrawer.tsx'
 import { boundToolType, cardCtas, isDeployable, modelChanged, supportsTools, type BotDeployStatus } from './bot-card-state.ts'
 import { defaultWireProtocol, isWireProtocol, wireProtocolLabel } from './wire-protocol.ts'
+import type { RockBotManagerKey } from './locales.ts'
 import css from './rock-bot-manager.module.css'
 
 /** Empty create-form state: a new bot starts unbound. */
@@ -384,12 +385,12 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
   const rebind = (bot: BotRow, toolType: string): void => {
     setBindTarget(null)
     void remote.rebindBot(bot.id, toolType).then((result) => {
-      if (result.ok) {
-        showToast(t('toast.rebound'), true)
-        refresh()
-      } else {
+      if (!result.ok) {
         showToast(result.error.message, false)
+        return
       }
+      showToast(t('toast.rebound'), true)
+      void openDeployAfterBind(bot.id)
     })
   }
 
@@ -421,6 +422,26 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
     setDeployProtocol(defaultWireProtocol(bot.supportedProtocols))
     setDeployMcp(false)
     setDeployConfirm(bot)
+  }
+
+  /**
+   * After a successful bind, re-read the bot and deployment rows and open the
+   * single-bot deploy confirmation when the freshly bound bot is deployable.
+   */
+  const openDeployAfterBind = (id: string): void => {
+    void remote.listBotsUnified().then((botsResult) => {
+      if (botsResult.ok) setBots(botsResult.value)
+      void remote.listDeployableBots().then((rowsResult) => {
+        if (rowsResult.ok) {
+          setDeployments(rowsResult.value)
+          setDeploymentsFailed(false)
+        }
+        void remote.deploymentState().then((state) => { if (state.ok) setDeployState(state.value) })
+        const fresh = botsResult.ok ? botsResult.value.find(candidate => candidate.id === id) : undefined
+        const row = rowsResult.ok ? rowsResult.value.find(candidate => candidate.id === id) : undefined
+        if (fresh !== undefined && row?.deployable === true) openDeployConfirm(fresh)
+      })
+    })
   }
 
   /** Run one bot's deployment after the confirmation dialog was accepted. */
@@ -971,7 +992,7 @@ function PageAlert(props: {
 function DeployProgress(props: {
   state: BotDeployState
   nameOf: (id: string) => string
-  t: RockBotManagerSectionProps['t']
+  t: (key: RockBotManagerKey) => string
 }): ReactElement {
   const { state, nameOf, t } = props
   const percent = state.total === 0 ? 0 : Math.round((state.done / state.total) * 100)
@@ -999,7 +1020,7 @@ function DeployProgress(props: {
 /** Single-line debug progress: the bot name + bound backend + view-session link. */
 function DebugProgressRow(props: {
   debug: BotDebugState
-  t: RockBotManagerSectionProps['t']
+  t: (key: RockBotManagerKey) => string
   openSession: (sessionId: string) => void
 }): ReactElement {
   const { debug, t, openSession } = props
@@ -1026,7 +1047,7 @@ function DebugProgressRow(props: {
 function DebugResultRow(props: {
   result: BotTestResult
   sessionId: string | undefined
-  t: RockBotManagerSectionProps['t']
+  t: (key: RockBotManagerKey) => string
   openSession: (sessionId: string) => void
 }): ReactElement {
   const { result, sessionId, t, openSession } = props
