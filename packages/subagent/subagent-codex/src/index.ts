@@ -17,6 +17,7 @@ import {
   assertPositiveFinite,
   NO_START_CAPABILITIES,
   assertUsableCwd,
+  parentAgentOptionsForDelegation,
   type ResolvedSubagentStartRequest,
   type SubagentCapabilities,
   type SubagentProvider,
@@ -94,6 +95,23 @@ export const Config: z<Config> = z.object({
 
 type ResolvedConfig = Omit<Required<Config>, 'model' | 'socketPath'> & Pick<Config, 'model' | 'socketPath'>
 
+/**
+ * Resolve the per-run Codex model from the static config and the parent's
+ * relay identity. A bot-bound parent carries its bound model in
+ * `agentOptions.model` (the model the deploy flow wrote into the relay
+ * provider); it wins over the instance's static model, mirroring
+ * `subagent-dsh-remote` and `subagent-opencode`.
+ * @param configModel - this instance's static `model`, if any.
+ * @param parentModel - the parent's relay-bound model id, if any.
+ * @returns the model id, or undefined to preserve Codex's own settings.
+ */
+export function resolveCodexModel(
+  configModel: string | undefined,
+  parentModel: string | undefined,
+): string | undefined {
+  return parentModel === undefined || parentModel === '' ? configModel : parentModel
+}
+
 class CodexProvider implements SubagentProvider {
   readonly capabilities: SubagentCapabilities = NO_START_CAPABILITIES
   readonly inheritsParentContext = false
@@ -121,6 +139,13 @@ class CodexProvider implements SubagentProvider {
         `subagent-codex "${this.name}": child run failed (${stopReason}): ${error.message}`,
       )
     }
+    // A bot-bound parent carries its relay identity (`agentOptions.model`);
+    // prefer it so the Codex thread selects the deploy-written relay model,
+    // falling back to this instance's static model when the parent has none.
+    const model = resolveCodexModel(
+      this.config.model,
+      parentAgentOptionsForDelegation(request.parent).model,
+    )
     const env = {
       ...this.config.env,
       [PARENT_SESSION_ID_ENV]: String(request.parent.session.id),
@@ -134,7 +159,7 @@ class CodexProvider implements SubagentProvider {
       }
       const spec: CodexDaemonRunSpec = {
         cwd,
-        ...this.config.model === undefined ? {} : { model: this.config.model },
+        ...model === undefined ? {} : { model },
         permissionMode: this.config.permissionMode,
         socketPath,
         ensureDaemon: this.config.ensureDaemon,
@@ -146,7 +171,7 @@ class CodexProvider implements SubagentProvider {
     }
     const spec: CodexRunSpec = {
       cwd,
-      ...this.config.model === undefined ? {} : { model: this.config.model },
+      ...model === undefined ? {} : { model },
       ephemeral: true,
       permissionMode: this.config.permissionMode,
       env,

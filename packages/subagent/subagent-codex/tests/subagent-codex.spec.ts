@@ -600,6 +600,14 @@ describe('task admission and package contracts', () => {
     }
   })
 
+  it('prefers the parent relay model over the static model', () => {
+    expect(codex.resolveCodexModel(undefined, undefined)).toBeUndefined()
+    expect(codex.resolveCodexModel('static-model', undefined)).toBe('static-model')
+    expect(codex.resolveCodexModel('static-model', '')).toBe('static-model')
+    expect(codex.resolveCodexModel('static-model', 'bot-bound-model')).toBe('bot-bound-model')
+    expect(codex.resolveCodexModel(undefined, 'bot-bound-model')).toBe('bot-bound-model')
+  })
+
   it('resolves the safe permission default when apply is called directly', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionProjectionRegistry)
