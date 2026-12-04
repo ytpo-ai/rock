@@ -1,12 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createServer } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { SubagentStartRequest } from '@deepseek-ai/dsh-subagent'
-import { JsonRpcLineTransport } from '@deepseek-ai/dsh-sdk-protocol'
+import { WebSocketServer } from 'ws'
 import * as codex from '../src/index.ts'
 import {
   DEFAULT_CODEX_PERMISSION_MODE,
@@ -45,47 +45,64 @@ async function startFakeDaemon(): Promise<FakeDaemonServer> {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-codex-daemon-'))
   const socketPath = join(dir, 'control.sock')
   const threadStartParams: JsonObject[] = []
-  const server = createServer((socket) => {
-    const transport = new JsonRpcLineTransport(socket, socket)
-    transport.onRequest(async (method, params) => {
-      if (method === 'initialize') return { userAgent: 'codex-cli 0.153.4' }
-      if (method === 'thread/start') {
-        threadStartParams.push(params)
-        return { thread: { id: 'thread-1', ephemeral: false } }
+  const httpServer = createServer()
+  const wss = new WebSocketServer({ server: httpServer })
+  wss.on('connection', (ws) => {
+    ws.on('message', (data) => {
+      const message = JSON.parse(data.toString()) as {
+        id?: unknown
+        method?: string
+        params?: JsonObject
       }
-      if (method === 'turn/start') {
-        transport.notify('turn/started', {
+      const send = (frame: JsonObject): void => { ws.send(JSON.stringify(frame)) }
+      // Only requests (id + method) are answered; notifications are dropped.
+      if (message.id === undefined || message.method === undefined) return
+      if (message.method === 'initialize') {
+        send({ id: message.id, result: { userAgent: 'codex-cli 0.153.4' } })
+        return
+      }
+      if (message.method === 'thread/start') {
+        threadStartParams.push(message.params ?? {})
+        send({ id: message.id, result: { thread: { id: 'thread-1', ephemeral: false } } })
+        return
+      }
+      if (message.method === 'turn/interrupt') {
+        send({ id: message.id, result: { ok: true } })
+        return
+      }
+      if (message.method === 'turn/start') {
+        send({ id: message.id, result: { turn: { id: 'turn-1' } } })
+        send({ method: 'turn/started', params: {
           threadId: 'thread-1',
           turn: { id: 'turn-1' },
-        })
-        transport.notify('item/completed', {
+        } })
+        send({ method: 'item/completed', params: {
           threadId: 'thread-1',
           turnId: 'turn-1',
           item: { type: 'agentMessage', text: 'done', phase: 'final_answer' },
-        })
-        transport.notify('turn/completed', {
+        } })
+        send({ method: 'turn/completed', params: {
           threadId: 'thread-1',
           turn: { id: 'turn-1', status: 'completed' },
-        })
-        return { turn: { id: 'turn-1' } }
+        } })
+        return
       }
-      throw new Error(`unexpected method: ${method}`)
+      throw new Error(`unexpected method: ${message.method}`)
     })
-    transport.start()
   })
   await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(socketPath, resolve)
+    httpServer.once('error', reject)
+    httpServer.listen(socketPath, resolve)
   })
   cleanup.push(async () => {
-    await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
+    await new Promise<void>((resolve) => { httpServer.close(() => { resolve() }) })
     rmSync(dir, { recursive: true, force: true })
   })
   return {
     socketPath,
     threadStartParams,
     close: async () => {
-      await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
+      await new Promise<void>((resolve) => { httpServer.close(() => { resolve() }) })
       rmSync(dir, { recursive: true, force: true })
     },
   }

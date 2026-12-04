@@ -13,8 +13,9 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { connect, type Socket } from 'node:net'
+import { Duplex } from 'node:stream'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import WebSocket from 'ws'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import {
@@ -116,40 +117,83 @@ async function ensureCodexDaemon(
 }
 
 /**
- * Connect one socket to the daemon control endpoint, resolving only after the
- * connection is established.
+ * Adapt one WebSocket to the newline-delimited byte-stream shape that
+ * `JsonRpcLineTransport` reads and writes. Codex's unix-socket app-server
+ * transport speaks WebSocket (each text frame carries one JSON-RPC message),
+ * not the `stdio` JSONL framing, so the socket path needs this adaptation:
+ * each inbound text frame is pushed as one line, and each outbound line is sent
+ * as one text frame without its trailing newline.
+ */
+class WebSocketDuplex extends Duplex {
+  constructor(private readonly ws: WebSocket) {
+    super()
+    ws.on('message', (data) => {
+      const text = typeof data === 'string' ? data : data.toString()
+      this.push(`${text}\n`)
+    })
+    ws.on('close', () => { this.push(null) })
+    ws.on('error', (error) => { this.destroy(error) })
+  }
+
+  override _read(): void {}
+
+  override _write(chunk: Buffer | string, _encoding: BufferEncoding, callback: (error?: Error | null) => void): void {
+    const text = typeof chunk === 'string' ? chunk : chunk.toString()
+    const message = text.replace(/\n$/, '')
+    // The transport's flush barrier writes an empty string; emit no frame.
+    if (message.length === 0) {
+      callback()
+      return
+    }
+    try {
+      this.ws.send(message, callback)
+    } catch (error) {
+      callback(error instanceof Error ? error : new Error(String(error)))
+    }
+  }
+
+  override _final(callback: (error?: Error | null) => void): void {
+    this.ws.close()
+    callback()
+  }
+}
+
+/**
+ * Connect one WebSocket to the daemon control socket, resolving only after the
+ * upgrade handshake completes. `ws+unix://` performs the HTTP upgrade and frame
+ * masking over the unix socket, which a raw `net.connect` JSONL stream cannot.
  * @param path - absolute unix socket path.
  * @param signal - unpublished-start cancellation.
- * @returns the connected socket.
+ * @returns the connected WebSocket and its byte-stream adapter.
  */
-function connectDaemonSocket(path: string, signal: AbortSignal): Promise<Socket> {
+function connectDaemonWebSocket(path: string, signal: AbortSignal): Promise<{ ws: WebSocket; duplex: WebSocketDuplex }> {
   if (signal.aborted) {
     return Promise.reject(
       new Error('subagent-codex: request was aborted before app-server startup'),
     )
   }
   return new Promise((resolve, reject) => {
-    const socket = connect({ path })
+    const ws = new WebSocket(`ws+unix://${path}`)
     const onError = (error: Error): void => {
       cleanup()
       reject(codexStartupFailure(error))
     }
-    const onConnect = (): void => {
+    const onOpen = (): void => {
       cleanup()
-      resolve(socket)
+      resolve({ ws, duplex: new WebSocketDuplex(ws) })
     }
     const onAbort = (): void => {
       cleanup()
-      socket.destroy()
+      ws.terminate()
       reject(new Error('subagent-codex: request was aborted before app-server startup'))
     }
     const cleanup = (): void => {
-      socket.off('error', onError)
-      socket.off('connect', onConnect)
+      ws.off('error', onError)
+      ws.off('open', onOpen)
       signal.removeEventListener('abort', onAbort)
     }
-    socket.once('error', onError)
-    socket.once('connect', onConnect)
+    ws.once('error', onError)
+    ws.once('open', onOpen)
     signal.addEventListener('abort', onAbort, { once: true })
   })
 }
@@ -170,12 +214,13 @@ export async function startCodexDaemonRun(
     throw new Error('subagent-codex: request was aborted before app-server startup')
   }
 
-  let socket: Socket
+  let ws: WebSocket
+  let duplex: WebSocketDuplex
   try {
     if (spec.ensureDaemon) {
       await ensureCodexDaemon(spec, request.signal)
     }
-    socket = await connectDaemonSocket(spec.socketPath, request.signal)
+    ;({ ws, duplex } = await connectDaemonWebSocket(spec.socketPath, request.signal))
   } catch (error: unknown) {
     throw error instanceof CodexRunFailure
       ? error
@@ -183,14 +228,15 @@ export async function startCodexDaemonRun(
   }
 
   const wire = new CodexAppServerWire(
-    socket,
-    socket,
+    duplex,
+    duplex,
     spec.permissionMode,
     spec.model,
   )
   const disposeSocket = async (): Promise<void> => {
     wire.close()
-    socket.destroy()
+    ws.close()
+    duplex.destroy()
     await new Promise<void>((resolve) => { setImmediate(resolve) })
   }
 
