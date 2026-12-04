@@ -46,6 +46,14 @@ const ROCK_SESSION_ID_HEADER = 'x-rock-session-id'
 const PARENT_SESSION_ID_ENV = 'DSH_PARENT_SESSION_ID'
 
 /**
+ * Output-token cap the adapter materializes when a call sets no explicit
+ * `maxTokens`. The Anthropic Messages wire requires a positive `max_tokens`; a
+ * missing value is rejected upstream, so the model info declares a safe default
+ * the harness folds in before streaming.
+ */
+const DEFAULT_MAX_TOKENS = 8192
+
+/**
  * Select the wire protocol by channel support priority; unknown or empty support
  * falls back to `chat-completions` (the relay's long-standing default).
  * @param supported - the bot's bound channel wire protocols, or undefined.
@@ -478,6 +486,7 @@ export class CloudLlmAdapter extends LlmAdapter {
       name: model,
       inputModalities: ['text'],
       context: { contextWindow: 128_000 },
+      defaultMaxTokens: DEFAULT_MAX_TOKENS,
     })
   }
 

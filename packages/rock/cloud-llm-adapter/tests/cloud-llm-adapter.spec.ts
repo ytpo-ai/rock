@@ -138,6 +138,14 @@ describe('CloudLlmAdapter', () => {
     ])
   })
 
+  it('declares a default output-token cap so Anthropic Messages always carries max_tokens', async () => {
+    await expect(adapter().resolveModel('seagull-cloud', 'seagull-relay')).resolves.toMatchObject({
+      provider: 'seagull-cloud',
+      id: 'seagull-relay',
+      defaultMaxTokens: 8192,
+    })
+  })
+
   it('rejects an unconfigured provider route', async () => {
     const stream = adapter().stream(options({ provider: 'unknown' }))
     await expect((async () => {
