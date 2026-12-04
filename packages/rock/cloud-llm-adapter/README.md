@@ -63,6 +63,7 @@ Rock ConnectorClient 的 LLM adapter：把 Harness LLM seam（`ctx.llm`）的模
 - 实现 `@deepseek-ai/dsh-llm` 的抽象类 `LlmAdapter`，`stream()` 按 `options.provider` 解析对应 `baseUrl`/`apiKey`，把 `GenerateOptions` 翻译为 OpenAI `/v1/chat/completions` 请求，SSE 流式解析回 `StreamChunk`。
 - 携带 `attributionHeaders()` + `Authorization: Bearer <apiKey>`。
 - 支持 text / reasoning / tool-call 增量、`usage`、`finish`（`stop`/`tool_calls`/`length` → harness 语义）。
+- `resolveModel` 声明 `defaultMaxTokens: 8192`：调用未设显式 `maxTokens` 时由 harness 物化，保证 anthropic-messages relay 请求始终携带必需的 `max_tokens`。
 
 ## Known Limitations and Deferred Work
 
