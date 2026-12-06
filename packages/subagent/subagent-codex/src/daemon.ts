@@ -48,6 +48,8 @@ export interface CodexDaemonRunSpec {
   readonly cwd: string
   /** Profile-selected native model; omitted to preserve Codex settings. */
   readonly model?: string
+  /** Profile-selected native model provider; omitted to preserve Codex settings. */
+  readonly modelProvider?: string
   /** Profile-selected native non-interactive permission mode. */
   readonly permissionMode: CodexPermissionMode
   /** Absolute path to the daemon's app-server control socket. */
@@ -232,6 +234,7 @@ export async function startCodexDaemonRun(
     duplex,
     spec.permissionMode,
     spec.model,
+    spec.modelProvider,
   )
   const disposeSocket = async (): Promise<void> => {
     wire.close()
@@ -258,10 +261,12 @@ export async function startCodexDaemonRun(
   } catch (error: unknown) {
     request.signal.removeEventListener('abort', onAbort)
     const cancelledBeforeCleanup = runAbort.signal.aborted
+    const cause = thrown(error)
     const failure = new CodexRunFailure({
       stage: startupStage,
       category: 'unknown',
-    }, thrown(error))
+      message: cause.message,
+    }, cause)
     try {
       await disposeSocket()
     } catch (disposeError: unknown) {

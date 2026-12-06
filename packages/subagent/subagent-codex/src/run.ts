@@ -82,6 +82,8 @@ export interface CodexFailureFacts {
   readonly category: CodexFailureCategory
   readonly httpStatus?: number | undefined
   readonly outcome?: SubprocessOutcome | undefined
+  /** Raw Codex turn-error message, when the app-server reported one. */
+  readonly message?: string | undefined
 }
 
 export function failureDiagnostic(facts: CodexFailureFacts): string {
@@ -92,6 +94,9 @@ export function failureDiagnostic(facts: CodexFailureFacts): string {
   ]
   if (facts.httpStatus !== undefined) {
     fields.push(`HTTP status: ${facts.httpStatus}`)
+  }
+  if (facts.message !== undefined && facts.message.length > 0) {
+    fields.push(`message: ${facts.message}`)
   }
   const processFields = [
     ['exit code', facts.outcome?.exitCode],
@@ -150,6 +155,8 @@ export interface CodexRunSpec {
   readonly cwd: string
   /** Profile-selected native model; omitted to preserve Codex settings. */
   readonly model?: string
+  /** Profile-selected native model provider; omitted to preserve Codex settings. */
+  readonly modelProvider?: string
   /** Whether the thread stays transient (`true`) or materializes on disk (`false`). */
   readonly ephemeral: boolean
   /** Profile-selected native non-interactive permission mode. */
@@ -262,6 +269,7 @@ export async function startCodexRun(
     child.stdin as NonNullable<SubprocessHandle['stdin']>,
     spec.permissionMode,
     spec.model,
+    spec.modelProvider,
   )
   const onStderr = (chunk: Buffer | string): void => {
     const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
@@ -336,13 +344,15 @@ export async function startCodexRun(
       // Let an already-exiting process publish those facts before rollback.
       await new Promise<void>((resolve) => { setImmediate(resolve) })
     }
+    const cause = thrown(error)
     const failure = new CodexRunFailure({
       stage: startupStage,
       category: 'unknown',
+      message: cause.message,
       outcome: error instanceof CodexRunFailure
         ? error.facts.outcome
         : processFailureFacts?.outcome,
-    }, thrown(error))
+    }, cause)
     try {
       await disposeProcess()
     } catch (disposeError: unknown) {

@@ -27,6 +27,8 @@ export interface CodexWireFailureFacts {
     | 'invalid-result'
     | 'unknown'
   readonly httpStatus?: number | undefined
+  /** Raw Codex turn-error message, when the app-server reported one. */
+  readonly message?: string | undefined
 }
 
 const THREAD_PERMISSION_PARAMS: Readonly<Record<CodexPermissionMode, JsonObject>> = {
@@ -80,6 +82,8 @@ interface ParsedFailureInfo {
   readonly httpStatus?: number | undefined
   readonly maxTokens?: true
   readonly sandboxFailure?: true
+  /** Raw Codex turn-error message, when the app-server reported one. */
+  readonly message?: string | undefined
 }
 
 function objectFailureInfo(value: JsonObject): ParsedFailureInfo {
@@ -117,34 +121,47 @@ function failureInfo(turn: JsonObject): ParsedFailureInfo {
   if (error === null || typeof error !== 'object' || Array.isArray(error)) {
     return { category: 'unknown' }
   }
-  const info = (error as JsonObject).codexErrorInfo
+  const fields = error as JsonObject
+  const message = typeof fields.message === 'string' && fields.message.length > 0
+    ? fields.message
+    : undefined
+  const info = fields.codexErrorInfo
+  let parsed: ParsedFailureInfo
   if (typeof info === 'string') {
     switch (info) {
       case 'contextWindowExceeded':
-        return { category: 'limit', maxTokens: true }
+        parsed = { category: 'limit', maxTokens: true }
+        break
       case 'sessionBudgetExceeded':
       case 'usageLimitExceeded':
-        return { category: 'limit' }
+        parsed = { category: 'limit' }
+        break
       case 'serverOverloaded':
       case 'internalServerError':
-        return { category: 'service' }
+        parsed = { category: 'service' }
+        break
       case 'cyberPolicy':
       case 'misalignmentPolicyViolation':
       case 'unauthorized':
-        return { category: 'access-policy' }
+        parsed = { category: 'access-policy' }
+        break
       case 'badRequest':
       case 'threadRollbackFailed':
       case 'other':
-        return { category: 'product-error' }
+        parsed = { category: 'product-error' }
+        break
       case 'sandboxError':
-        return { category: 'access-policy', sandboxFailure: true }
+        parsed = { category: 'access-policy', sandboxFailure: true }
+        break
       default:
-        return { category: 'unknown' }
+        parsed = { category: 'unknown' }
     }
+  } else {
+    parsed = info !== null && typeof info === 'object' && !Array.isArray(info)
+      ? objectFailureInfo(info as JsonObject)
+      : { category: 'unknown' }
   }
-  return info !== null && typeof info === 'object' && !Array.isArray(info)
-    ? objectFailureInfo(info as JsonObject)
-    : { category: 'unknown' }
+  return message === undefined ? parsed : { ...parsed, message }
 }
 
 function unattendedDiagnostic(
@@ -226,6 +243,7 @@ export class CodexAppServerWire {
     output: Writable,
     private readonly permissionMode: CodexPermissionMode,
     private readonly model?: string,
+    private readonly modelProvider?: string,
   ) {
     this.transport = new JsonRpcLineTransport(input, output)
     // Fatal protocol state can arrive after the current guarded operation has
@@ -293,6 +311,7 @@ export class CodexAppServerWire {
       cwd,
       ephemeral,
       ...this.model === undefined ? {} : { model: this.model },
+      ...this.modelProvider === undefined ? {} : { modelProvider: this.modelProvider },
       ...THREAD_PERMISSION_PARAMS[this.permissionMode],
     }, signal), signal), 'thread/start response')
     const thread = object(response.thread, 'thread/start thread')
@@ -347,13 +366,12 @@ export class CodexAppServerWire {
     const status = terminal.status
     if (status !== 'completed') {
       const parsed = failureInfo(terminal)
-      this.recordFailure(parsed.httpStatus === undefined
-        ? { stage: 'turn', category: parsed.category }
-        : {
-          stage: 'turn',
-          category: parsed.category,
-          httpStatus: parsed.httpStatus,
-        })
+      this.recordFailure({
+        stage: 'turn',
+        category: parsed.category,
+        ...parsed.httpStatus === undefined ? {} : { httpStatus: parsed.httpStatus },
+        ...parsed.message === undefined ? {} : { message: parsed.message },
+      })
       if (parsed.sandboxFailure) {
         this.recordDiagnostic(
           'sandbox execution',
@@ -365,7 +383,9 @@ export class CodexAppServerWire {
       if (parsed.maxTokens) {
         return { output: this.collectOutput(), stopReason: 'max-tokens' }
       }
-      const detail = status === 'failed' ? `: ${parsed.category}` : ''
+      const detail = status === 'failed'
+        ? `: ${parsed.message ?? parsed.category}`
+        : ''
       throw new Error(`subagent-codex: Codex turn ended with status ${String(status)}${detail}`)
     }
     const output = this.collectOutput()

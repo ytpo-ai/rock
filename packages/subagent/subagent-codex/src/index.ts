@@ -112,6 +112,31 @@ export function resolveCodexModel(
   return parentModel === undefined || parentModel === '' ? configModel : parentModel
 }
 
+/**
+ * Derive the per-bot Codex model-provider id from a Seagull agent-bot id. This
+ * must match the deploy flow's `rock-{agentBotId}` convention
+ * (`@rock/rock-bot-manager` `providerIdFor`): the deploy flow registers the
+ * Codex provider under this exact id in `~/.codex/config.toml`.
+ * @param agentBotId - the Seagull agent-bot id (parent `agentOptions.agentId`).
+ * @returns the Codex model-provider id the deploy flow registered for that bot.
+ */
+export function relayProviderId(agentBotId: string): string {
+  const slug = agentBotId.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '')
+  return `rock-${slug === '' ? 'bot' : slug}`
+}
+
+/**
+ * Resolve the per-run Codex model-provider id from the parent's Seagull
+ * agent-bot identity. A bot-bound parent selects its deploy-written relay
+ * provider; otherwise no provider is returned and Codex's own config default
+ * applies.
+ * @param parentAgentId - the parent's Seagull agent-bot id, if any.
+ * @returns the Codex model-provider id, or undefined when the parent has no relay identity.
+ */
+export function resolveCodexModelProvider(parentAgentId: string | undefined): string | undefined {
+  return parentAgentId === undefined || parentAgentId === '' ? undefined : relayProviderId(parentAgentId)
+}
+
 class CodexProvider implements SubagentProvider {
   readonly capabilities: SubagentCapabilities = NO_START_CAPABILITIES
   readonly inheritsParentContext = false
@@ -139,13 +164,15 @@ class CodexProvider implements SubagentProvider {
         `subagent-codex "${this.name}": child run failed (${stopReason}): ${error.message}`,
       )
     }
-    // A bot-bound parent carries its relay identity (`agentOptions.model`);
-    // prefer it so the Codex thread selects the deploy-written relay model,
-    // falling back to this instance's static model when the parent has none.
-    const model = resolveCodexModel(
-      this.config.model,
-      parentAgentOptionsForDelegation(request.parent).model,
-    )
+    // A bot-bound parent carries its relay identity (`agentOptions.model` and
+    // `agentOptions.agentId`); prefer both so the Codex thread selects the
+    // deploy-written relay model and provider together, falling back to this
+    // instance's static model when the parent has none. Overriding the model
+    // without also naming the provider would make Codex resolve its default
+    // `openai` provider instead of the deploy-written relay provider.
+    const parentOptions = parentAgentOptionsForDelegation(request.parent)
+    const model = resolveCodexModel(this.config.model, parentOptions.model)
+    const modelProvider = resolveCodexModelProvider(parentOptions.agentId)
     const env = {
       ...this.config.env,
       [PARENT_SESSION_ID_ENV]: String(request.parent.session.id),
@@ -160,6 +187,7 @@ class CodexProvider implements SubagentProvider {
       const spec: CodexDaemonRunSpec = {
         cwd,
         ...model === undefined ? {} : { model },
+        ...modelProvider === undefined ? {} : { modelProvider },
         permissionMode: this.config.permissionMode,
         socketPath,
         ensureDaemon: this.config.ensureDaemon,
@@ -172,6 +200,7 @@ class CodexProvider implements SubagentProvider {
     const spec: CodexRunSpec = {
       cwd,
       ...model === undefined ? {} : { model },
+      ...modelProvider === undefined ? {} : { modelProvider },
       ephemeral: true,
       permissionMode: this.config.permissionMode,
       env,
