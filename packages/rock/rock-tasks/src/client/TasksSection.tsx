@@ -922,6 +922,7 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
               ) : (
                 <Menu
                   open={botMenu}
+                  portal
                   anchor={(
                     <Button size="sm" variant="outline" onClick={() => { setBotMenu(!botMenu) }}>
                       {currentBot === undefined ? t('run.select') : currentBot.name}
