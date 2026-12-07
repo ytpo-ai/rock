@@ -26,6 +26,7 @@ import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { SubagentRunEndInfo, SubagentRunInfo } from '@deepseek-ai/dsh-subagent'
 // Type-only: brings the `rock-tool-inventory/detected` event declaration into scope.
 import type {} from '@rock/rock-tool-inventory'
+import { deploySkillsPromptSection, resolveDeploySkills } from './deploy-skills.ts'
 import { installedToolIds, type InstalledStatus } from './installed.ts'
 import { buildLlmProxyChecklist, defaultWireProtocol, isWireProtocol, RELAY_MODEL } from './proxy.ts'
 import { RockBotService } from './service.ts'
@@ -33,7 +34,7 @@ import { JsonFileBindingStore, JsonFileBotStore, JsonFileDeploymentStore } from 
 import { activeBotIdsFrom } from './tasks.ts'
 import { presetForToolType } from './tool-preset.ts'
 import { buildUnifiedBots, resolveBotToolType } from './unify.ts'
-import type { BotDebugState, BotDeployState, BotDeploymentRow, BotDefinition, BotInput, BotModelInfo, BotRow, BotTestResult, LlmProxyChecklist } from './types.ts'
+import type { BotDebugState, BotDeployState, BotDeploymentRow, BotDefinition, BotInput, BotModelInfo, BotRow, BotTestResult, DeploySkill, LlmProxyChecklist } from './types.ts'
 
 export { presetForToolType } from './tool-preset.ts'
 export type * from './types.ts'
@@ -395,6 +396,7 @@ export default class RockBotController extends TypertRemoteService {
         ...(record?.error === undefined ? {} : { error: record.error }),
         ...(record?.deployedModel === undefined ? {} : { deployedModel: record.deployedModel }),
         ...(record?.deployedProtocol === undefined ? {} : { deployedProtocol: record.deployedProtocol }),
+        ...(record?.deployedSkills === undefined ? {} : { deployedSkills: record.deployedSkills }),
       }
     })
   }
@@ -491,6 +493,23 @@ export default class RockBotController extends TypertRemoteService {
 
   /** Start one deployment through the dedicated assistant (skill-driven). */
   private async launchDeploy(bot: ResolvedDeployBot): Promise<void> {
+    const record = this.optionalOnboarding()?.getRecord()
+    if (record === null || record === undefined || record.baseUrl.length === 0 || record.key.length === 0) {
+      this.settleDeploy(bot.id, 'failed', 'failed to resolve bot deploy skills: connector key unavailable')
+      return
+    }
+    let deploySkills: DeploySkill[]
+    try {
+      deploySkills = await resolveDeploySkills(record, bot.id, (message) => {
+        this.ctx.logger.warn(message)
+      })
+    } catch (error) {
+      this.settleDeploy(bot.id, 'failed', `failed to resolve bot deploy skills: ${messageOf(error)}`)
+      return
+    }
+    this.ctx.logger.info(`rock-bot-manager: deploy skills for bot ${bot.id}: [${deploySkills.map(skill => skill.slug).join(', ')}]`)
+    const current: ResolvedDeployBot & { deploySkills: DeploySkill[] } = { ...bot, deploySkills }
+    this.deployCurrent = current
     const agentPresets = this.optionalAgentPresets()
     const agents = this.optionalAgents()
     if (agentPresets === undefined || agents === undefined) {
@@ -503,14 +522,14 @@ export default class RockBotController extends TypertRemoteService {
       return
     }
     try {
-      let deployBot = bot
+      let deployBot: ResolvedDeployBot & { deploySkills: DeploySkill[] } = current
       if (bot.deployMcp) {
         const mcp = await this.resolveMcpChecklist(bot.id)
         if (mcp === null) {
           this.settleDeploy(bot.id, 'failed', 'failed to resolve bot MCP key (connector key unavailable or mcp-key endpoint failed)')
           return
         }
-        deployBot = { ...bot, mcp }
+        deployBot = { ...current, mcp }
       }
       const preset = await agentPresets.resolve(ASSISTANT_PRESET)
       await using scope = await agentPresets.acquireScope(preset.id)
@@ -563,6 +582,7 @@ export default class RockBotController extends TypertRemoteService {
     const toolType = this.deployCurrent?.toolType ?? ''
     const deployedModel = this.deployCurrent?.checklist.modelId
     const deployedProtocol = this.deployCurrent?.checklist.wireProtocol
+    const deployedSkills = this.deployCurrent?.deploySkills?.map(skill => skill.slug)
     this.deployCurrent = undefined
     this.deploySessionId = undefined
     this.deployAssistantText = ''
@@ -573,6 +593,7 @@ export default class RockBotController extends TypertRemoteService {
       updatedAt: new Date().toISOString(),
       ...(status === 'deployed' && deployedModel !== undefined ? { deployedModel } : {}),
       ...(status === 'deployed' && deployedProtocol !== undefined ? { deployedProtocol } : {}),
+      ...(status === 'deployed' && deployedSkills !== undefined ? { deployedSkills } : {}),
       ...(error === undefined || error.length === 0 ? {} : { error }),
     }).catch((persistError: unknown) => {
       this.ctx.logger.warn(`rock-bot-manager: persist deployment result failed: ${messageOf(persistError)}`)
@@ -883,19 +904,23 @@ interface ResolvedDeployBot {
   deployMcp: boolean
   /** MCP endpoint URL + bot key, resolved only when {@link deployMcp} is true. */
   mcp?: { mcpUrl: string; mcpApiKey: string }
+  /** Executor-targeted skills pulled before the deploy session starts; absent until resolved. */
+  deploySkills?: DeploySkill[]
 }
 
-/** Build the deployment task prompt from the bot's checklist + config skill. */
-function deployPrompt(bot: ResolvedDeployBot): string {
+/** Build the deployment task prompt from the bot's checklist, config skill, and deploy skills. */
+function deployPrompt(bot: ResolvedDeployBot & { deploySkills: DeploySkill[] }): string {
   const mcpLine = bot.deployMcp
     ? '本次需要同时部署该 bot 的 MCP 工具。'
     : '本次**不**部署该 bot 的 MCP 工具，仅部署执行工具配置。'
   const checklist = bot.mcp === undefined ? bot.checklist : { ...bot.checklist, mcp: bot.mcp }
+  const skillsSection = deploySkillsPromptSection(bot.deploySkills)
   return [
     `部署 Bot【${bot.name}】到 ${bot.toolType}。`,
     '部署清单（唯一来源，直接使用，不要猜值）：',
     JSON.stringify(checklist, null, 2),
     mcpLine,
+    ...(skillsSection.length === 0 ? [] : [skillsSection]),
     `请先用 skill_get 加载 skill "${bot.skillSlug}"，严格按其步骤写配置并重启；完成后按 skill 的回报格式输出一行 JSON。`,
   ].join('\n')
 }

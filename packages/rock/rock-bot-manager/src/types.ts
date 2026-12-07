@@ -202,6 +202,20 @@ export interface LlmProxyChecklist {
   supportedProtocols?: string[]
 }
 
+/** One skill the cloud marks for installation on the deployment's execution backend. */
+export interface DeploySkill {
+  /** Stable skill slug. */
+  slug: string
+  /** Human-readable skill name. */
+  name: string
+  /** Skill description when the cloud records one. */
+  description?: string
+  /** Content hash of the skill document, when the cloud records one. */
+  contentHash?: string
+  /** Complete skill document including frontmatter; the executor writes it verbatim. */
+  markdown: string
+}
+
 /** Deployment status of one bot to its bound execution backend. */
 export type DeploymentStatus = 'deploying' | 'deployed' | 'failed'
 
@@ -221,6 +235,8 @@ export interface DeploymentRecord {
   deployedModel?: string
   /** Wire protocol written to the external tool during the last successful deploy. */
   deployedProtocol?: WireProtocol
+  /** Slugs of the executor skills installed during the last successful deploy. */
+  deployedSkills?: string[]
 }
 
 /** One bot's deployment row for the management panel. */
@@ -243,6 +259,8 @@ export interface BotDeploymentRow {
   deployedModel?: string
   /** Wire protocol written to the external tool during the last successful deploy; absent when never deployed. */
   deployedProtocol?: WireProtocol
+  /** Slugs of the executor skills installed during the last successful deploy; absent when never deployed. */
+  deployedSkills?: string[]
 }
 
 /** Live progress of a batch deployment run. */

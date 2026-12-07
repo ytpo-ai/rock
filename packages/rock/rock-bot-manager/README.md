@@ -27,6 +27,18 @@ Rock 本地 bot 管理器：在员工工作台上持久化并服务**本地自�
 | `storePath` | `.rock/bots.json` | 本地 bot 列表 JSON 文件（原子写入） |
 | `bindingsPath` | `.rock/bindings.json` | 云端 bot 的工具绑定 JSON 文件 |
 
+## 部署
+
+部署通过专属助理会话执行：`deployBot` / `deployAll` 在创建会话前用 connector key 调用 `GET {baseUrl}/v1/bots/:agentBotId/deploy-skills`（`authorization: Bearer <connector key>`），返回 `{ skills: [{ slug, name, description?, contentHash?, markdown }] }`；`markdown` 是含 frontmatter 的完整 skill 文档。
+
+拉取的清单以 `deploySkills` 写入部署任务提示，执行器按 `rock-config-<tool>` 的 skill 安装章节逐个安装；清单为空时跳过该章节，部署流程只处理 provider / config / MCP。
+
+拉取失败（无 connector key、非 2xx、响应无 `skills` 数组、网络异常）即部署失败：`deployment.error` 记录 `failed to resolve bot deploy skills: <原因>`，不创建部署会话。单条 skill 的 `slug` 或 `markdown` 非法时只跳过该条并记录日志。
+
+部署成功时 `deployments.json` 的记录带 `deployedSkills`（slug 列表），`listDeployableBots()` 在对应行回传该字段；失败记录不写。
+
+Rock 只负责拉清单、注入提示、记录结果；执行器 skill 目录与写入方式由 `rock-config-dsh` / `rock-config-codex` / `rock-config-opencode` 定义。
+
 ## 服务
 
 `ctx.rockBots`（`RockBotService`）：
