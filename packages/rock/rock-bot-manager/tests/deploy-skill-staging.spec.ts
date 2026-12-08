@@ -64,13 +64,12 @@ describe('skillRootForToolType', () => {
     await expect(skillRootForToolType('pi', home, {})).resolves.toBeUndefined()
   })
 
-  it('uses .opencode/skills under the project workspace', async () => {
-    const workspace = join(tmpdir(), 'rock-project-ws')
-    await expect(skillRootForToolType('opencode', join(tmpdir(), 'unused-home'), {}, workspace))
-      .resolves.toBe(join(workspace, '.opencode', 'skills'))
+  it('uses the global opencode skills directory by default', async () => {
+    const home = join(tmpdir(), 'rock-home-opencode-default')
+    await expect(skillRootForToolType('opencode', home, {})).resolves.toBe(join(home, '.config', 'opencode', 'skills'))
   })
 
-  it('falls back to the global opencode skills directory', async () => {
+  it('prefers an existing global opencode skills directory', async () => {
     const home = await mkdtemp(join(tmpdir(), 'rock-home-opencode-'))
     try {
       await mkdir(join(home, '.config', 'opencode', 'skills'), { recursive: true })
@@ -170,7 +169,7 @@ describe('stageDeploySkills', () => {
     })).rejects.toThrow('not a safe path segment')
   })
 
-  it('stages opencode skills under the project .opencode/skills directory', async () => {
+  it('stages opencode skills under the global opencode skills directory', async () => {
     const staged = await stageDeploySkills({
       workspacePath: workspace,
       deploymentId: 'bot-opencode',
@@ -179,9 +178,9 @@ describe('stageDeploySkills', () => {
       homeDir: home,
     })
 
-    expect(staged?.targetRoots).toEqual([join(workspace, '.opencode', 'skills')])
+    expect(staged?.targetRoots).toEqual([join(home, '.config', 'opencode', 'skills')])
     expect(staged?.skills[0]?.target).toBe(
-      join(workspace, '.opencode', 'skills', SKILL.slug, 'SKILL.md'),
+      join(home, '.config', 'opencode', 'skills', SKILL.slug, 'SKILL.md'),
     )
   })
 

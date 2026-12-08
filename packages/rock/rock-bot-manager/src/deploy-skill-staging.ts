@@ -76,7 +76,7 @@ export async function stageDeploySkills(
 ): Promise<StagedDeploySkills | undefined> {
   const homeDir = options.homeDir ?? homedir()
   const env = options.env ?? process.env
-  const root = await skillRootForToolType(options.toolType, homeDir, env, options.workspacePath)
+  const root = await skillRootForToolType(options.toolType, homeDir, env)
   if (root === undefined) return undefined
 
   const deploymentId = safeSegment(options.deploymentId)
@@ -116,24 +116,19 @@ export async function stageDeploySkills(
  * @param toolType - Bound executor type.
  * @param homeDir - Home directory holding the executor's config.
  * @param env - Environment carrying `CODEX_HOME`.
- * @param workspacePath - Project workspace; opencode discovers `.opencode/skills` from it.
  * @returns The absolute skill root, or `undefined` when the executor has no known root.
  */
 export async function skillRootForToolType(
   toolType: string,
   homeDir: string,
   env: NodeJS.ProcessEnv = process.env,
-  workspacePath?: string,
 ): Promise<string | undefined> {
   switch (String(toolType || '').trim()) {
     case 'dsh':
       return join(homeDir, '.dsh', 'skills')
     case 'opencode': {
-      // Project-scope wins over global; opencode discovers `.opencode/skills`
-      // from the session directory upward (https://opencode.ai/zh/docs/skills/).
-      if (workspacePath !== undefined && workspacePath.length > 0) {
-        return join(workspacePath, '.opencode', 'skills')
-      }
+      // Global scope is stable across every project opencode may open; project
+      // `.opencode/skills` is discovered too but is not Rock's default target.
       const base = join(homeDir, '.config', 'opencode')
       for (const candidate of [join(base, 'skills'), join(base, 'skill')]) {
         if (await isDirectory(candidate)) return candidate
