@@ -64,11 +64,27 @@ describe('skillRootForToolType', () => {
     await expect(skillRootForToolType('pi', home, {})).resolves.toBeUndefined()
   })
 
-  it('prefers an existing opencode skill directory', async () => {
+  it('uses .opencode/skills under the project workspace', async () => {
+    const workspace = join(tmpdir(), 'rock-project-ws')
+    await expect(skillRootForToolType('opencode', join(tmpdir(), 'unused-home'), {}, workspace))
+      .resolves.toBe(join(workspace, '.opencode', 'skills'))
+  })
+
+  it('falls back to the global opencode skills directory', async () => {
     const home = await mkdtemp(join(tmpdir(), 'rock-home-opencode-'))
     try {
       await mkdir(join(home, '.config', 'opencode', 'skills'), { recursive: true })
       await expect(skillRootForToolType('opencode', home, {})).resolves.toBe(join(home, '.config', 'opencode', 'skills'))
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it('honors a legacy singular opencode skill directory', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'rock-home-opencode-legacy-'))
+    try {
+      await mkdir(join(home, '.config', 'opencode', 'skill'), { recursive: true })
+      await expect(skillRootForToolType('opencode', home, {})).resolves.toBe(join(home, '.config', 'opencode', 'skill'))
     } finally {
       await rm(home, { recursive: true, force: true })
     }
@@ -152,6 +168,21 @@ describe('stageDeploySkills', () => {
       skills: [{ ...SKILL, slug: '../escape' }],
       homeDir: home,
     })).rejects.toThrow('not a safe path segment')
+  })
+
+  it('stages opencode skills under the project .opencode/skills directory', async () => {
+    const staged = await stageDeploySkills({
+      workspacePath: workspace,
+      deploymentId: 'bot-opencode',
+      toolType: 'opencode',
+      skills: [SKILL],
+      homeDir: home,
+    })
+
+    expect(staged?.targetRoots).toEqual([join(workspace, '.opencode', 'skills')])
+    expect(staged?.skills[0]?.target).toBe(
+      join(workspace, '.opencode', 'skills', SKILL.slug, 'SKILL.md'),
+    )
   })
 
   it('returns undefined for an unsupported executor so the caller can fall back', async () => {

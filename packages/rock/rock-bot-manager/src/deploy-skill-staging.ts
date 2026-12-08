@@ -76,7 +76,7 @@ export async function stageDeploySkills(
 ): Promise<StagedDeploySkills | undefined> {
   const homeDir = options.homeDir ?? homedir()
   const env = options.env ?? process.env
-  const root = await skillRootForToolType(options.toolType, homeDir, env)
+  const root = await skillRootForToolType(options.toolType, homeDir, env, options.workspacePath)
   if (root === undefined) return undefined
 
   const deploymentId = safeSegment(options.deploymentId)
@@ -116,22 +116,29 @@ export async function stageDeploySkills(
  * @param toolType - Bound executor type.
  * @param homeDir - Home directory holding the executor's config.
  * @param env - Environment carrying `CODEX_HOME`.
+ * @param workspacePath - Project workspace; opencode discovers `.opencode/skills` from it.
  * @returns The absolute skill root, or `undefined` when the executor has no known root.
  */
 export async function skillRootForToolType(
   toolType: string,
   homeDir: string,
   env: NodeJS.ProcessEnv = process.env,
+  workspacePath?: string,
 ): Promise<string | undefined> {
   switch (String(toolType || '').trim()) {
     case 'dsh':
       return join(homeDir, '.dsh', 'skills')
     case 'opencode': {
+      // Project-scope wins over global; opencode discovers `.opencode/skills`
+      // from the session directory upward (https://opencode.ai/zh/docs/skills/).
+      if (workspacePath !== undefined && workspacePath.length > 0) {
+        return join(workspacePath, '.opencode', 'skills')
+      }
       const base = join(homeDir, '.config', 'opencode')
-      for (const candidate of [join(base, 'skill'), join(base, 'skills')]) {
+      for (const candidate of [join(base, 'skills'), join(base, 'skill')]) {
         if (await isDirectory(candidate)) return candidate
       }
-      return join(base, 'skill')
+      return join(base, 'skills')
     }
     case 'codex': {
       const codexHome = String(env.CODEX_HOME || '').trim()
