@@ -649,134 +649,142 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
             const rebindDisabled = !bot.canRebind || bot.active
             return (
               <li key={bot.id} className={css.card}>
-                <div className={css.cardHeader}>
-                  <span className={css.cardAvatar} aria-hidden="true">
-                    <IconAgentPresetOutlineRegular size={20} />
+                <div className={css.cardTopBar}>
+                  <span className={css.cardNo}>
+                    {t('card.no')}
+                    {bot.no === undefined || bot.no === '' ? '—' : bot.no}
                   </span>
-                  <div className={css.cardIdentity}>
-                    <span className={css.cardTitleRow}>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className={css.cardNameButton}
-                        title={t('detail.open')}
-                        onClick={() => { setDetailId(bot.id) }}
-                      >
-                        {bot.name}
-                      </Button>
-                      <span className={css.cardHeaderMeta}>
-                        <Tag tone={sourceTone(bot.source)}>{sourceLabel(bot.source)}</Tag>
-                        <span className={css.status}>
-                          <StateDot state={bot.active ? 'ongoing' : 'idle'} />
-                          {bot.active ? t('status.active') : t('status.idle')}
+                  <span className={css.status}>
+                    <StateDot state={bot.active ? 'ongoing' : 'idle'} />
+                    {bot.active ? t('status.active') : t('status.idle')}
+                  </span>
+                </div>
+
+                <div className={css.cardBody}>
+                  <div className={css.cardHeader}>
+                    <span className={css.cardAvatar} aria-hidden="true">
+                      <IconAgentPresetOutlineRegular size={20} />
+                    </span>
+                    <div className={css.cardIdentity}>
+                      <span className={css.cardTitleRow}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className={css.cardNameButton}
+                          title={t('detail.open')}
+                          onClick={() => { setDetailId(bot.id) }}
+                        >
+                          {bot.name}
+                        </Button>
+                        <span className={css.cardHeaderMeta}>
+                          <Tag tone={sourceTone(bot.source)}>{sourceLabel(bot.source)}</Tag>
                         </span>
                       </span>
-                    </span>
-                    <span className={css.cardRole}>
-                      {bot.no === undefined || bot.no === '' ? '' : `${t('card.no')}${bot.no} · `}
-                      {bot.role === undefined || bot.role === '' ? t('role.none') : bot.role}
-                    </span>
+                      <span className={css.cardRole}>
+                        {bot.role === undefined || bot.role === '' ? t('role.none') : bot.role}
+                      </span>
+                    </div>
                   </div>
-                </div>
 
-                <div className={css.cardChips}>
-                  <span className={css.cardChip}>{llmLabel(bot)}</span>
-                  {supportsTools(bot) && (
-                    <span className={bound === undefined ? css.cardChipMuted : css.cardChip}>
-                      {bound === undefined ? t('bind.pending') : bound}
-                    </span>
-                  )}
-                  {supportsTools(bot) && status !== 'undeployed' && (
-                    <Tag tone={deploymentTone(status)}>{deploymentLabel(status)}</Tag>
-                  )}
-                  {modelChangedFlag && (
-                    <Tag tone="warning">{t('modelChanged')}</Tag>
-                  )}
-                </div>
+                  <div className={css.cardChips}>
+                    <span className={css.cardChip}>{llmLabel(bot)}</span>
+                    {supportsTools(bot) && (
+                      <span className={bound === undefined ? css.cardChipMuted : css.cardChip}>
+                        {bound === undefined ? t('bind.pending') : bound}
+                      </span>
+                    )}
+                    {supportsTools(bot) && status !== 'undeployed' && (
+                      <Tag tone={deploymentTone(status)}>{deploymentLabel(status)}</Tag>
+                    )}
+                    {modelChangedFlag && (
+                      <Tag tone="warning">{t('modelChanged')}</Tag>
+                    )}
+                  </div>
 
-                <div className={css.cardFooter}>
-                  <span className={css.cardProject}>{t('project.label')}：{projectLabel(bot)}</span>
-                  <span className={css.cardFooterActions}>
-                    {ctas.includes('bind') && (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        icon={<IconLinkOutlineRegular size={14} />}
-                        disabled={rebindDisabled}
-                        title={bot.active ? t('status.active') : (!bot.canRebind ? t('rebind.locked') : undefined)}
-                        onClick={() => { setBindTarget(bot) }}
-                      >
-                        {t('bind.pending')}
-                      </Button>
-                    )}
-                    {ctas.includes('deploy') && (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        icon={status === 'deploying' || deployBusy ? <StateDot state="ongoing" /> : undefined}
-                        disabled={deployLocked || status === 'deploying' || deployBusy || !isDeployable(deployment)}
-                        title={!isDeployable(deployment) ? t('deploy.notDeployable') : (deployLocked && status !== 'deploying' ? t('deploy.running') : undefined)}
-                        onClick={() => { openDeployConfirm(bot) }}
-                      >
-                        {status === 'deploying' || deployBusy
-                          ? t('deploy.status.deploying')
-                          : status === 'failed' || status === 'deployed' ? t('deploy.redeploy') : t('deploy.action')}
-                      </Button>
-                    )}
-                    {ctas.includes('debug') && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        icon={<IconPlayOutlineRegular size={14} />}
-                        disabled={debug?.running === true || debugStarting === bot.id}
-                        onClick={() => { runDebug(bot.id) }}
-                      >
-                        {t('debug')}
-                      </Button>
-                    )}
-                    <Menu
-                      open={cardMenu === bot.id}
-                      align="end"
-                      anchor={(
+                  <div className={css.cardFooter}>
+                    <span className={css.cardProject}>{t('project.label')}：{projectLabel(bot)}</span>
+                    <span className={css.cardFooterActions}>
+                      {ctas.includes('bind') && (
                         <Button
                           size="sm"
-                          variant="ghost"
-                          aria-label={t('card.more')}
-                          title={t('card.more')}
-                          onClick={() => { setCardMenu(cardMenu === bot.id ? null : bot.id) }}
+                          variant="primary"
+                          icon={<IconLinkOutlineRegular size={14} />}
+                          disabled={rebindDisabled}
+                          title={bot.active ? t('status.active') : (!bot.canRebind ? t('rebind.locked') : undefined)}
+                          onClick={() => { setBindTarget(bot) }}
                         >
-                          <IconEllipsisOutlineRegular size={14} />
+                          {t('bind.pending')}
                         </Button>
                       )}
-                      onClose={() => { setCardMenu(null) }}
-                    >
-                      <MenuItemButton
-                        icon={<IconInspectOutlineRegular size={14} />}
-                        onSelect={() => { setCardMenu(null); setDetailId(bot.id) }}
+                      {ctas.includes('deploy') && (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          icon={status === 'deploying' || deployBusy ? <StateDot state="ongoing" /> : undefined}
+                          disabled={deployLocked || status === 'deploying' || deployBusy || !isDeployable(deployment)}
+                          title={!isDeployable(deployment) ? t('deploy.notDeployable') : (deployLocked && status !== 'deploying' ? t('deploy.running') : undefined)}
+                          onClick={() => { openDeployConfirm(bot) }}
+                        >
+                          {status === 'deploying' || deployBusy
+                            ? t('deploy.status.deploying')
+                            : status === 'failed' || status === 'deployed' ? t('deploy.redeploy') : t('deploy.action')}
+                        </Button>
+                      )}
+                      {ctas.includes('debug') && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          icon={<IconPlayOutlineRegular size={14} />}
+                          disabled={debug?.running === true || debugStarting === bot.id}
+                          onClick={() => { runDebug(bot.id) }}
+                        >
+                          {t('debug')}
+                        </Button>
+                      )}
+                      <Menu
+                        open={cardMenu === bot.id}
+                        align="end"
+                        anchor={(
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={t('card.more')}
+                            title={t('card.more')}
+                            onClick={() => { setCardMenu(cardMenu === bot.id ? null : bot.id) }}
+                          >
+                            <IconEllipsisOutlineRegular size={14} />
+                          </Button>
+                        )}
+                        onClose={() => { setCardMenu(null) }}
                       >
-                        {t('detail.open')}
-                      </MenuItemButton>
-                      {bot.source === 'local' && (
                         <MenuItemButton
-                          icon={<IconEditOutlineRegular size={14} />}
-                          onSelect={() => { setCardMenu(null); openEdit(bot) }}
+                          icon={<IconInspectOutlineRegular size={14} />}
+                          onSelect={() => { setCardMenu(null); setDetailId(bot.id) }}
                         >
-                          {t('edit')}
+                          {t('detail.open')}
                         </MenuItemButton>
-                      )}
-                      {bot.canDelete && (
-                        <MenuItemButton
-                          danger
-                          icon={<IconTrashOutlineRegular size={14} />}
-                          disabled={bot.active}
-                          disabledReason={bot.active ? t('status.active') : undefined}
-                          onSelect={() => { setCardMenu(null); setDeleteTarget(bot) }}
-                        >
-                          {t('delete')}
-                        </MenuItemButton>
-                      )}
-                    </Menu>
-                  </span>
+                        {bot.source === 'local' && (
+                          <MenuItemButton
+                            icon={<IconEditOutlineRegular size={14} />}
+                            onSelect={() => { setCardMenu(null); openEdit(bot) }}
+                          >
+                            {t('edit')}
+                          </MenuItemButton>
+                        )}
+                        {bot.canDelete && (
+                          <MenuItemButton
+                            danger
+                            icon={<IconTrashOutlineRegular size={14} />}
+                            disabled={bot.active}
+                            disabledReason={bot.active ? t('status.active') : undefined}
+                            onSelect={() => { setCardMenu(null); setDeleteTarget(bot) }}
+                          >
+                            {t('delete')}
+                          </MenuItemButton>
+                        )}
+                      </Menu>
+                    </span>
+                  </div>
                 </div>
               </li>
             )

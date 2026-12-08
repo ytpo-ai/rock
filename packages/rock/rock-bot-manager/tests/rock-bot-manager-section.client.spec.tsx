@@ -38,6 +38,7 @@ function makeRemote(options: { deployable: boolean }) {
   const unbound: BotRow = {
     id: 'bot-C',
     name: 'Bot C',
+    no: 'B0004',
     source: 'claimed',
     canRebind: true,
     canDelete: false,
@@ -86,6 +87,16 @@ async function bindFirstBot(remote: ReturnType<typeof makeRemote>): Promise<void
   fireEvent.click(screen.getByRole('radio', { name: /codex/ }))
   fireEvent.click(screen.getByText('bind.confirm'))
 }
+
+describe('RockBotManagerSection card header', () => {
+  it('shows the bot 工号 on the left and its run state on the right', async () => {
+    render(<RockBotManagerSection t={t} remote={makeRemote({ deployable: true })} openSession={() => {}} {...standardProps} />)
+
+    await screen.findByText('Bot C')
+    expect(screen.getByText('card.noB0004')).toBeTruthy()
+    expect(screen.getByText('status.idle')).toBeTruthy()
+  })
+})
 
 describe('RockBotManagerSection bind → deploy flow', () => {
   it('opens the deploy confirmation right after binding a deployable bot', async () => {
