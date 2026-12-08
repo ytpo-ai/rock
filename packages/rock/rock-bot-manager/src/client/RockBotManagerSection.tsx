@@ -672,7 +672,10 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
                         </span>
                       </span>
                     </span>
-                    <span className={css.cardRole}>{bot.role === undefined || bot.role === '' ? t('role.none') : bot.role}</span>
+                    <span className={css.cardRole}>
+                      {bot.no === undefined || bot.no === '' ? '' : `${t('card.no')}${bot.no} · `}
+                      {bot.role === undefined || bot.role === '' ? t('role.none') : bot.role}
+                    </span>
                   </div>
                 </div>
 

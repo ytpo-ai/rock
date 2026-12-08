@@ -86,8 +86,8 @@ export interface Config {
 
 /** The seagull-identity service surface the unified list reads, structurally typed to avoid a package cycle. */
 interface IdentityLike {
-  getClaims(): readonly { agentBotId: string; name?: string; role?: string; model?: BotModelInfo; projectId?: string }[]
-  getAssistants(): readonly { agentBotId: string; name?: string; role?: string; model?: BotModelInfo; projectId?: string }[]
+  getClaims(): readonly { agentBotId: string; name?: string; no?: string; role?: string; model?: BotModelInfo; projectId?: string }[]
+  getAssistants(): readonly { agentBotId: string; name?: string; no?: string; role?: string; model?: BotModelInfo; projectId?: string }[]
   toolBindingOf(id: string): string | undefined
   sync(): Promise<void>
 }
@@ -252,6 +252,7 @@ export default class RockBotController extends TypertRemoteService {
       claimed: identity === undefined ? [] : identity.getClaims().map(claim => ({
         agentBotId: claim.agentBotId,
         ...claim.name === undefined ? {} : { name: claim.name },
+        ...claim.no === undefined ? {} : { no: claim.no },
         ...claim.role === undefined ? {} : { role: claim.role },
         ...claim.model === undefined ? {} : { model: claim.model },
         ...claim.projectId === undefined ? {} : { projectId: claim.projectId },
@@ -260,6 +261,7 @@ export default class RockBotController extends TypertRemoteService {
       assistants: identity === undefined ? [] : identity.getAssistants().map(assistant => ({
         agentBotId: assistant.agentBotId,
         ...assistant.name === undefined ? {} : { name: assistant.name },
+        ...assistant.no === undefined ? {} : { no: assistant.no },
         ...assistant.role === undefined ? {} : { role: assistant.role },
         ...assistant.model === undefined ? {} : { model: assistant.model },
         ...assistant.projectId === undefined ? {} : { projectId: assistant.projectId },

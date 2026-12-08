@@ -98,6 +98,8 @@ export interface BotRow {
   id: string
   /** Human-readable display name. */
   name: string
+  /** bot 工号（如 B0004）：稳定身份键，仅 cloud bot 有。 */
+  no?: string
   /** Role/persona label: Seagull role for cloud bots, free text for local bots. */
   role?: string
   /** Bot source driving the edit/delete permissions (D-036). */

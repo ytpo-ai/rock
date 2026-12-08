@@ -169,6 +169,7 @@ export function BotDetailDrawer(props: BotDetailDrawerProps): ReactElement {
               <h3 className={css.detailSectionTitle}>{t('detail.section.basic')}</h3>
               <div className={css.detailGrid}>
                 <Field label={t('detail.name')}>{bot.name}</Field>
+                <Field label={t('detail.no')}>{bot.no}</Field>
                 <Field label={t('detail.role')}>{bot.role}</Field>
                 <Field label={t('detail.source')}>{t(`source.${bot.source}`)}</Field>
                 <Field label={t('detail.project')}>{bot.projectName ?? t('project.global')}</Field>
