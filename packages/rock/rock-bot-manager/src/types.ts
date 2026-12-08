@@ -216,7 +216,7 @@ export interface DeploySkill {
   description?: string
   /** Content hash of the skill document, when the cloud records one. */
   contentHash?: string
-  /** Complete skill document including frontmatter; the executor writes it verbatim. */
+  /** Complete skill document including frontmatter; Rock stages it and the executor copies it verbatim. */
   markdown: string
 }
 

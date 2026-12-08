@@ -27,6 +27,13 @@ import type { SubagentRunEndInfo, SubagentRunInfo } from '@deepseek-ai/dsh-subag
 // Type-only: brings the `rock-tool-inventory/detected` event declaration into scope.
 import type {} from '@rock/rock-tool-inventory'
 import { deploySkillsPromptSection, resolveDeploySkills } from './deploy-skills.ts'
+import {
+  cleanupStagedDeploySkills,
+  stageDeploySkills,
+  stagedDeploySkillsPromptSection,
+  type StagedDeploySkill,
+  type StagedDeploySkills,
+} from './deploy-skill-staging.ts'
 import { installedToolIds, type InstalledStatus } from './installed.ts'
 import { buildLlmProxyChecklist, defaultWireProtocol, isWireProtocol, RELAY_MODEL } from './proxy.ts'
 import { RockBotService } from './service.ts'
@@ -118,6 +125,7 @@ export default class RockBotController extends TypertRemoteService {
   private deployCurrent: ResolvedDeployBot | undefined
   private deploySessionId: SessionId | undefined
   private deployAssistantText = ''
+  private deployRootDisposers: Array<() => void> = []
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'rockBots')
@@ -510,7 +518,29 @@ export default class RockBotController extends TypertRemoteService {
       return
     }
     this.ctx.logger.info(`rock-bot-manager: deploy skills for bot ${bot.id}: [${deploySkills.map(skill => skill.slug).join(', ')}]`)
-    const current: ResolvedDeployBot & { deploySkills: DeploySkill[] } = { ...bot, deploySkills }
+    const workspace = await this.resolveWorkspace()
+    let staged: StagedDeploySkills | undefined
+    try {
+      staged = await stageDeploySkills({
+        workspacePath: workspace?.path ?? this.rockRoot(),
+        deploymentId: `${bot.id}-${randomUUID()}`,
+        toolType: bot.toolType,
+        skills: deploySkills,
+      })
+    } catch (error) {
+      this.settleDeploy(bot.id, 'failed', `failed to stage bot deploy skills: ${messageOf(error)}`)
+      return
+    }
+    const current: ResolvedDeployBot & { deploySkills: DeploySkill[] } = {
+      ...bot,
+      deploySkills,
+      ...(staged === undefined ? {} : {
+        stagedSkills: staged.skills,
+        unchangedSkills: staged.unchanged,
+        stagingRoot: staged.stagingRoot,
+      }),
+      installMode: staged === undefined ? 'inline' : 'staged',
+    }
     this.deployCurrent = current
     const agentPresets = this.optionalAgentPresets()
     const agents = this.optionalAgents()
@@ -536,7 +566,6 @@ export default class RockBotController extends TypertRemoteService {
       const preset = await agentPresets.resolve(ASSISTANT_PRESET)
       await using scope = await agentPresets.acquireScope(preset.id)
       void scope
-      const workspace = await this.resolveWorkspace()
       const sessionId = brandString<SessionId>(`bot-deploy-${randomUUID()}`)
       const handle = await agents.create({
         sessionId,
@@ -553,6 +582,25 @@ export default class RockBotController extends TypertRemoteService {
           this.ctx.logger.warn(`rock-bot-manager: attach deploy session failed: ${messageOf(error)}`)
         })
       }
+      let installMode: 'staged' | 'inline' = current.installMode ?? 'inline'
+      if (staged !== undefined && staged.skills.length > 0) {
+        const sandboxPolicy = this.ctx.get('sandboxPolicy') as SandboxPolicyLike | undefined
+        if (sandboxPolicy === undefined) {
+          installMode = 'inline'
+          this.ctx.logger.warn('rock-bot-manager: sandboxPolicy unavailable; falling back to inline deploy skill install')
+        } else {
+          try {
+            for (const root of staged.targetRoots) {
+              this.deployRootDisposers.push(sandboxPolicy.registerWritableRoot(handle.agent.session, root))
+            }
+          } catch (error) {
+            installMode = 'inline'
+            this.ctx.logger.warn(`rock-bot-manager: register writable skill root failed, falling back to inline install: ${messageOf(error)}`)
+          }
+        }
+      }
+      deployBot = { ...deployBot, installMode }
+      this.deployCurrent = deployBot
       handle.agent.followup(createUserMessage({
         content: [{ type: 'text', text: deployPrompt(deployBot) }],
         source: { kind: 'user' },
@@ -585,6 +633,21 @@ export default class RockBotController extends TypertRemoteService {
     const deployedModel = this.deployCurrent?.checklist.modelId
     const deployedProtocol = this.deployCurrent?.checklist.wireProtocol
     const deployedSkills = this.deployCurrent?.deploySkills?.map(skill => skill.slug)
+    const stagingRoot = this.deployCurrent?.stagingRoot
+    for (const dispose of this.deployRootDisposers.splice(0)) {
+      try {
+        dispose()
+      } catch (disposeError) {
+        this.ctx.logger.warn(`rock-bot-manager: dispose deploy writable root failed: ${messageOf(disposeError)}`)
+      }
+    }
+    if (status === 'deployed' && stagingRoot !== undefined) {
+      void cleanupStagedDeploySkills(stagingRoot).catch((cleanupError: unknown) => {
+        this.ctx.logger.warn(`rock-bot-manager: clean staged deploy skills failed: ${messageOf(cleanupError)}`)
+      })
+    } else if (stagingRoot !== undefined) {
+      this.ctx.logger.warn(`rock-bot-manager: deploy failed; staged skills kept at ${stagingRoot}`)
+    }
     this.deployCurrent = undefined
     this.deploySessionId = undefined
     this.deployAssistantText = ''
@@ -810,7 +873,7 @@ export default class RockBotController extends TypertRemoteService {
       meta?: { agentPreset?: string; cwd?: string }
       agentOptions?: AgentOptions
       setup?: (agentCtx: Context) => Promise<void>
-    }): Promise<{ agent: { followup(message: unknown): void } }>
+    }): Promise<{ agent: { session: Session; followup(message: unknown): void } }>
   } | undefined {
     return this.ctx.get('agents')
   }
@@ -908,6 +971,19 @@ interface ResolvedDeployBot {
   mcp?: { mcpUrl: string; mcpApiKey: string }
   /** Executor-targeted skills pulled before the deploy session starts; absent until resolved. */
   deploySkills?: DeploySkill[]
+  /** Staged files the deploy session must replace; empty when every target is already current. */
+  stagedSkills?: StagedDeploySkill[]
+  /** Skills whose target already matched the cloud bytes. */
+  unchangedSkills?: string[]
+  /** Staging directory to clean after a successful deploy. */
+  stagingRoot?: string
+  /** `staged` copies host files; `inline` keeps the legacy prompt-markdown fallback. */
+  installMode?: 'staged' | 'inline'
+}
+
+/** The per-session writable-root registration surface (`ctx.sandboxPolicy`). */
+interface SandboxPolicyLike {
+  registerWritableRoot(session: Session, directory: string): () => void
 }
 
 /** Build the deployment task prompt from the bot's checklist, config skill, and deploy skills. */
@@ -916,7 +992,9 @@ function deployPrompt(bot: ResolvedDeployBot & { deploySkills: DeploySkill[] }):
     ? '本次需要同时部署该 bot 的 MCP 工具。'
     : '本次**不**部署该 bot 的 MCP 工具，仅部署执行工具配置。'
   const checklist = bot.mcp === undefined ? bot.checklist : { ...bot.checklist, mcp: bot.mcp }
-  const skillsSection = deploySkillsPromptSection(bot.deploySkills)
+  const skillsSection = bot.installMode === 'staged'
+    ? stagedDeploySkillsPromptSection(bot.stagedSkills ?? [], bot.unchangedSkills ?? [])
+    : deploySkillsPromptSection(bot.deploySkills)
   return [
     `部署 Bot【${bot.name}】到 ${bot.toolType}。`,
     '部署清单（唯一来源，直接使用，不要猜值）：',
