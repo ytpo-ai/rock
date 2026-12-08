@@ -125,6 +125,11 @@ export function relayProviderId(agentBotId: string): string {
   return `rock-${slug === '' ? 'bot' : slug}`
 }
 
+/** Derive the per-bot Codex model-provider id from a bot 工号 (preserved verbatim, e.g. `rock-B0004`). */
+export function relayProviderIdForNo(no: string): string {
+  return `rock-${no.trim()}`
+}
+
 /**
  * Resolve the per-run Codex model-provider id from the parent's Seagull
  * agent-bot identity. A bot-bound parent selects its deploy-written relay
@@ -133,8 +138,9 @@ export function relayProviderId(agentBotId: string): string {
  * @param parentAgentId - the parent's Seagull agent-bot id, if any.
  * @returns the Codex model-provider id, or undefined when the parent has no relay identity.
  */
-export function resolveCodexModelProvider(parentAgentId: string | undefined): string | undefined {
-  return parentAgentId === undefined || parentAgentId === '' ? undefined : relayProviderId(parentAgentId)
+export function resolveCodexModelProvider(parentAgentId: string | undefined, parentNo?: string): string | undefined {
+  if (parentAgentId === undefined || parentAgentId === '') return undefined
+  return parentNo !== undefined && parentNo !== '' ? relayProviderIdForNo(parentNo) : relayProviderId(parentAgentId)
 }
 
 class CodexProvider implements SubagentProvider {
@@ -172,7 +178,7 @@ class CodexProvider implements SubagentProvider {
     // `openai` provider instead of the deploy-written relay provider.
     const parentOptions = parentAgentOptionsForDelegation(request.parent)
     const model = resolveCodexModel(this.config.model, parentOptions.model)
-    const modelProvider = resolveCodexModelProvider(parentOptions.agentId)
+    const modelProvider = resolveCodexModelProvider(parentOptions.agentId, this.resolveBotNo(parentOptions.agentId))
     const env = {
       ...this.config.env,
       [PARENT_SESSION_ID_ENV]: String(request.parent.session.id),
@@ -209,6 +215,17 @@ class CodexProvider implements SubagentProvider {
       onError,
     }
     return startCodexRun(request, spec)
+  }
+
+  /** Resolve a parent agent bot's 工号 (e.g. B0004) from the identity service, or undefined. */
+  private resolveBotNo(agentBotId: string | undefined): string | undefined {
+    if (agentBotId === undefined || agentBotId === '') return undefined
+    const identity = this.ctx.get('seagullIdentity') as {
+      getClaims(): readonly { agentBotId: string; no?: string }[]
+      getAssistants(): readonly { agentBotId: string; no?: string }[]
+    } | undefined
+    if (identity === undefined) return undefined
+    return [...identity.getClaims(), ...identity.getAssistants()].find(item => item.agentBotId === agentBotId)?.no
   }
 }
 

@@ -35,6 +35,7 @@ const ASSISTANT: BotRow = {
 
 const CHECKLIST: LlmProxyChecklist = {
   botId: 'bot-C',
+  no: 'B0004',
   providerId: 'rock-bot-c',
   displayName: 'Bot C',
   baseUrl: 'http://127.0.0.1:4090/v1/bots/bot-C',

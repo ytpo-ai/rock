@@ -182,11 +182,13 @@ export interface BotDebugState {
 export interface LlmProxyChecklist {
   /** Cloud agent bot id the relay routes by. */
   botId: string
-  /** DSH provider id, derived as `rock-{agentBotId}`. */
+  /** bot 工号（如 B0004）：稳定身份键，用作 provider id / 中继 URL / 模型名。 */
+  no: string
+  /** DSH provider id, derived as `rock-{no}`. */
   providerId: string
-  /** DSH provider display name (bot name). */
+  /** DSH provider display name (`Rock/{no}`). */
   displayName: string
-  /** DSH provider API address (base URL through the relay). */
+  /** DSH provider API address (base URL through the relay, keyed by `{no}`). */
   baseUrl: string
   /** DSH provider API protocol display name, derived from {@link wireProtocol}. */
   protocol: string
@@ -196,7 +198,7 @@ export interface LlmProxyChecklist {
   apiKey: string
   /** Real model id sent upstream (the bot's bound model, e.g. `gpt-5`). */
   modelId: string
-  /** Model display name: `{modelId}/{botName}`. */
+  /** Model display name: `{modelId}/{no}`. */
   modelName: string
   /** Wire protocols the bound channel supports, for the protocol selector/display. */
   supportedProtocols?: string[]

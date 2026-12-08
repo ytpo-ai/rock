@@ -14,6 +14,8 @@ export interface SeatClaim {
   claimedAt: string
   /** Human-readable bot name resolved on Seagull; absent when the agent is unavailable. */
   name?: string
+  /** bot 工号（如 B0004）：稳定身份键。 */
+  no?: string
   /** Role/persona label set on Seagull for this bot. */
   role?: string
   /** Upstream LLM route for display; absent when the agent has no model. */
@@ -28,6 +30,8 @@ export interface AssistantRef {
   agentBotId: string
   /** Human-readable assistant name resolved on Seagull; absent when the agent is unavailable. */
   name?: string
+  /** bot 工号（如 B0004）：稳定身份键。 */
+  no?: string
   /** Role/persona label set on Seagull for the assistant. */
   role?: string
   /** Upstream LLM route for display; absent when the agent has no model. */

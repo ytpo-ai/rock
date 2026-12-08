@@ -233,11 +233,11 @@ export default class RockBotController extends TypertRemoteService {
     const relay = this.optionalRelay()
     if (relay === undefined) throw new RemoteError('rockBots/invalid', 'llm relay unavailable', {})
     const ref = this.cloudBotRef(id)
-    const name = ref?.name ?? id
+    const no = ref?.no ?? ref?.name ?? id
     const modelId = ref?.model?.model ?? RELAY_MODEL
     const supportedProtocols = ref?.model?.supportedProtocols
     const selected = wireProtocol !== undefined && isWireProtocol(wireProtocol) ? wireProtocol : defaultWireProtocol(supportedProtocols)
-    return buildLlmProxyChecklist(id, name, modelId, relay.getFacts(), selected, supportedProtocols)
+    return buildLlmProxyChecklist(id, no, modelId, relay.getFacts(), selected, supportedProtocols)
   }
 
   /** Unified bot rows across local, claimed, and assistant sources (D-036). */
@@ -785,8 +785,8 @@ export default class RockBotController extends TypertRemoteService {
     return this.ctx.get('rockLlmRelay') as { getFacts(): { baseUrl: string; apiKey: string } } | undefined
   }
 
-  /** Resolve a cloud bot's name + model summary from the identity service, or undefined. */
-  private cloudBotRef(id: string): { name?: string; model?: BotModelInfo } | undefined {
+  /** Resolve a cloud bot's name + 工号 + model summary from the identity service, or undefined. */
+  private cloudBotRef(id: string): { name?: string; no?: string; model?: BotModelInfo } | undefined {
     const identity = this.optionalIdentity()
     if (identity === undefined) return undefined
     return [...identity.getClaims(), ...identity.getAssistants()].find(item => item.agentBotId === id)

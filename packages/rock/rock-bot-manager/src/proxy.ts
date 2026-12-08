@@ -48,7 +48,7 @@ export function defaultWireProtocol(supported: readonly string[] | undefined): W
 /** Build the DSH custom-model-API checklist for one cloud bot. */
 export function buildLlmProxyChecklist(
   id: string,
-  name: string,
+  no: string,
   modelId: string,
   facts: RelayFacts,
   wireProtocol: WireProtocol,
@@ -56,16 +56,22 @@ export function buildLlmProxyChecklist(
 ): LlmProxyChecklist {
   return {
     botId: id,
-    providerId: providerIdFor(id),
-    displayName: name,
-    baseUrl: `${facts.baseUrl.replace(/\/$/, '')}/v1/bots/${encodeURIComponent(id)}`,
+    no,
+    providerId: providerIdForNo(no),
+    displayName: `Rock/${no}`,
+    baseUrl: `${facts.baseUrl.replace(/\/$/, '')}/v1/bots/${encodeURIComponent(no)}`,
     protocol: WIRE_PROTOCOL_DISPLAY[wireProtocol],
     wireProtocol,
     apiKey: facts.apiKey,
     modelId,
-    modelName: `${modelId}/${name}`,
+    modelName: `${modelId}/${no}`,
     ...supportedProtocols === undefined ? {} : { supportedProtocols },
   }
+}
+
+/** Derive a DSH provider id from a bot 工号 (preserved verbatim, e.g. `rock-B0004`). */
+export function providerIdForNo(no: string): string {
+  return `rock-${no.trim()}`
 }
 
 /** Derive a DSH provider id from an agent bot id (lowercase letters/digits/hyphens only). */

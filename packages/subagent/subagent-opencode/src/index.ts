@@ -55,6 +55,11 @@ export function relayAgentId(agentBotId: string): string {
   return `rock-${slug === '' ? 'bot' : slug}`
 }
 
+/** Derive the per-bot OpenCode agent id from a bot 工号 (preserved verbatim, e.g. `rock-B0004`). */
+export function relayAgentIdForNo(no: string): string {
+  return `rock-${no.trim()}`
+}
+
 /**
  * Resolve the per-run OpenCode agent id from the static config and the parent's
  * Seagull agent-bot identity. The relay identity wins: a bot-bound parent
@@ -63,8 +68,9 @@ export function relayAgentId(agentBotId: string): string {
  * @param agentId - the parent's Seagull agent-bot id (`agentOptions.agentId`), if any.
  * @returns the OpenCode agent id, or undefined to let OpenCode use its default.
  */
-export function resolveRelayAgent(configAgent: string | undefined, agentId: string | undefined): string | undefined {
-  return agentId === undefined || agentId === '' ? configAgent : relayAgentId(agentId)
+export function resolveRelayAgent(configAgent: string | undefined, agentId: string | undefined, no?: string): string | undefined {
+  if (agentId === undefined || agentId === '') return configAgent
+  return no !== undefined && no !== '' ? relayAgentIdForNo(no) : relayAgentId(agentId)
 }
 
 /** The tool-type id the runtime connection config (url + token) is keyed by. */
@@ -147,7 +153,19 @@ class OpencodeProvider implements SubagentProvider {
    * @returns the OpenCode agent id, or undefined to let OpenCode use its default.
    */
   private resolveAgent(request: ResolvedSubagentStartRequest): string | undefined {
-    return resolveRelayAgent(this.config.agent, parentAgentOptionsForDelegation(request.parent).agentId)
+    const parentAgentId = parentAgentOptionsForDelegation(request.parent).agentId
+    return resolveRelayAgent(this.config.agent, parentAgentId, this.resolveBotNo(parentAgentId))
+  }
+
+  /** Resolve a parent agent bot's 工号 (e.g. B0004) from the identity service, or undefined. */
+  private resolveBotNo(agentBotId: string | undefined): string | undefined {
+    if (agentBotId === undefined || agentBotId === '') return undefined
+    const identity = this.ctx.get('seagullIdentity') as {
+      getClaims(): readonly { agentBotId: string; no?: string }[]
+      getAssistants(): readonly { agentBotId: string; no?: string }[]
+    } | undefined
+    if (identity === undefined) return undefined
+    return [...identity.getClaims(), ...identity.getAssistants()].find(item => item.agentBotId === agentBotId)?.no
   }
 
   /** Resolve the service record, preferring the runtime url+password over static discovery. */

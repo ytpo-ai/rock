@@ -9,6 +9,7 @@ afterEach(cleanup)
 
 const CHECKLIST: LlmProxyChecklist = {
   botId: 'agent-bot-C',
+  no: 'B0004',
   providerId: 'rock-agent-bot-c',
   displayName: '客服助手',
   baseUrl: 'http://127.0.0.1:4090/v1/bots/agent-bot-C',

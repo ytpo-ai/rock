@@ -102,6 +102,12 @@ export class RockLlmRelay {
       this.writeJson(res, 404, { error: { message: 'not found' } })
       return
     }
+    const resolvedAgentBotId = this.resolveAgentBotId(route.agentBotId)
+    if (resolvedAgentBotId === undefined) {
+      this.writeJson(res, 404, { error: { message: 'unknown bot' } })
+      return
+    }
+    route.agentBotId = resolvedAgentBotId
     const startedAt = new Date().toISOString()
     try {
       const info = relayModelInfo(await this.readBody(req))
@@ -135,6 +141,12 @@ export class RockLlmRelay {
   private authorized(req: IncomingMessage): boolean {
     return req.headers.authorization === `Bearer ${this.options.localKey}`
       || req.headers['x-api-key'] === this.options.localKey
+  }
+
+  /** Resolve a route key (agent bot id or 工号 `B0004`) to the cloud agent bot id. */
+  private resolveAgentBotId(routeKey: string): string | undefined {
+    const resolver = this.options.resolveAgentBotId
+    return resolver === undefined ? routeKey : resolver(routeKey)
   }
 
   private async forward(route: RelayRoute, mappedBody: string, sessionHeaders: Record<string, string>): Promise<Response> {

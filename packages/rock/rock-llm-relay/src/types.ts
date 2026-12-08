@@ -28,6 +28,8 @@ export interface RockLlmRelayOptions {
   connectorClientId: string
   /** Resolve the claiming employee for one agent bot, or `undefined`. */
   resolveEmployeeId: (agentBotId: string) => string | undefined
+  /** Resolve a route key (agent bot id or 工号 `B0004`) to the cloud agent bot id, or `undefined` when unknown. */
+  resolveAgentBotId?: (routeKey: string) => string | undefined
   /** Forward transport, injectable for tests. */
   forward?: (url: string, init: RequestInit) => Promise<Response>
   /** Record one forwarding attempt (success or failure); the plugin enriches and persists it. */

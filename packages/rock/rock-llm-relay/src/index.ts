@@ -36,8 +36,8 @@ const DEFAULT_LOG_PATH = '../.rock/llm-relay-logs.jsonl'
 
 /** Minimal structural view of the `seagull-identity` service (optional dep). */
 interface IdentityLike {
-  getClaims(): readonly { agentBotId: string; name?: string; employeeId: string; model?: { model?: string } }[]
-  getAssistants(): readonly { agentBotId: string; name?: string; model?: { model?: string } }[]
+  getClaims(): readonly { agentBotId: string; name?: string; no?: string; employeeId: string; model?: { model?: string } }[]
+  getAssistants(): readonly { agentBotId: string; name?: string; no?: string; model?: { model?: string } }[]
   toolBindingOf(id: string): string | undefined
 }
 
@@ -144,6 +144,13 @@ export function apply(ctx: Context, config: Config): void {
     resolveEmployeeId: (agentBotId) => {
       const identity = ctx.get('seagullIdentity') as IdentityLike | undefined
       return identity?.getClaims().find(claim => claim.agentBotId === agentBotId)?.employeeId
+    },
+    resolveAgentBotId: (routeKey) => {
+      const identity = ctx.get('seagullIdentity') as IdentityLike | undefined
+      if (identity === undefined) return routeKey
+      const ref = [...identity.getClaims(), ...identity.getAssistants()]
+        .find(item => item.agentBotId === routeKey || item.no === routeKey)
+      return ref?.agentBotId ?? routeKey
     },
     onForward: (log) => { logStore.append(enrichForwardLog(log, ctx.get('seagullIdentity') as IdentityLike | undefined)) },
   })

@@ -55,6 +55,11 @@ export function relayProviderId(agentBotId: string): string {
   return `rock-${slug === '' ? 'bot' : slug}`
 }
 
+/** Derive the per-bot relay provider id from a bot 工号 (preserved verbatim, e.g. `rock-B0004`). */
+export function relayProviderIdForNo(no: string): string {
+  return `rock-${no.trim()}`
+}
+
 /**
  * Resolve a per-run relay route from the static config and the parent's Seagull
  * agent-bot identity + bound model. A bot-bound parent wins: the child session
@@ -64,11 +69,12 @@ export function relayProviderId(agentBotId: string): string {
  * @param parentModel - the parent's bound model id (`agentOptions.model`), if any.
  * @returns the per-bot relay route, or undefined when the parent has no relay identity.
  */
-export function resolveRelayRoute(parentAgentId: string | undefined, parentModel: string | undefined): DshRemoteRunSpec['relayRoute'] {
+export function resolveRelayRoute(parentAgentId: string | undefined, parentModel: string | undefined, parentNo?: string): DshRemoteRunSpec['relayRoute'] {
   if (parentAgentId === undefined || parentAgentId === '' || parentModel === undefined || parentModel === '') {
     return undefined
   }
-  return { provider: relayProviderId(parentAgentId), model: parentModel }
+  const provider = parentNo !== undefined && parentNo !== '' ? relayProviderIdForNo(parentNo) : relayProviderId(parentAgentId)
+  return { provider, model: parentModel }
 }
 
 /** Deployment-owned Host, context, and polling settings. */
@@ -114,6 +120,17 @@ class DshRemoteProvider implements SubagentProvider {
     return inventory?.connectionConfig(TOOL_TYPE)
   }
 
+  /** Resolve a parent agent bot's 工号 (e.g. B0004) from the identity service, or undefined. */
+  private resolveBotNo(agentBotId: string | undefined): string | undefined {
+    if (agentBotId === undefined || agentBotId === '') return undefined
+    const identity = this.ctx.get('seagullIdentity') as {
+      getClaims(): readonly { agentBotId: string; no?: string }[]
+      getAssistants(): readonly { agentBotId: string; no?: string }[]
+    } | undefined
+    if (identity === undefined) return undefined
+    return [...identity.getClaims(), ...identity.getAssistants()].find(item => item.agentBotId === agentBotId)?.no
+  }
+
   async start(request: ResolvedSubagentStartRequest): Promise<SubagentRun> {
     if (request.signal.aborted) {
       throw new Error('subagent-dsh-remote: request was aborted before startup')
@@ -138,7 +155,8 @@ class DshRemoteProvider implements SubagentProvider {
       throw error instanceof DshRemoteRunFailure ? error : dshRemoteConnectFailure(error)
     }
     const parentOptions = parentAgentOptionsForDelegation(request.parent)
-    const relayRoute = resolveRelayRoute(parentOptions.agentId, parentOptions.model)
+    const parentNo = this.resolveBotNo(parentOptions.agentId)
+    const relayRoute = resolveRelayRoute(parentOptions.agentId, parentOptions.model, parentNo)
     const spec: DshRemoteRunSpec = {
       client,
       cwd,
