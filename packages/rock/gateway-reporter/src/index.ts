@@ -54,7 +54,7 @@ export const Config: z<Config> = z.object({
 })
 
 /** Resolved Rock provenance stamped on every reported event. */
-interface ReportIdentity {
+export interface ReportIdentity {
   employeeId?: string
   connectorClientId: string
 }
@@ -86,19 +86,14 @@ async function postBatch(url: string, events: readonly RockReportEvent[]): Promi
 
 /** Mount the reporter: replay the buffer, subscribe to session events, and flush on an interval. */
 export function apply(ctx: Context, config: Config): void {
-  // Resolve runtime identity from the onboarding record so events carry the
-  // real employee/client identity; fall back to the static config (standalone).
+  // The onboarding record is read lazily per event so completing onboarding
+  // after mount does not strand events under a stale placeholder identity.
   const onboarding = ctx.get('rockOnboarding') as { getRecord(): { clientId: string; employeeId: string } | null } | undefined
-  const record = onboarding?.getRecord()
-  const identity = {
-    connectorClientId: record?.clientId ?? config.connectorClientId,
-    ...(record?.employeeId ?? config.employeeId) === undefined ? {} : { employeeId: record?.employeeId ?? config.employeeId },
-  }
 
   const reporter = new GatewayReporter({
     gatewayUrl: config.gatewayUrl,
-    connectorClientId: identity.connectorClientId,
-    ...identity.employeeId === undefined ? {} : { employeeId: identity.employeeId },
+    connectorClientId: config.connectorClientId,
+    ...config.employeeId === undefined ? {} : { employeeId: config.employeeId },
     ...config.bufferPath === undefined ? {} : { bufferPath: config.bufferPath },
     flushIntervalMs: config.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS,
     maxBatchSize: config.maxBatchSize ?? DEFAULT_MAX_BATCH_SIZE,
@@ -107,7 +102,26 @@ export function apply(ctx: Context, config: Config): void {
 
   void reporter.replay().then(() => { reporter.start() })
   ctx.on('session/event', (session, event) => {
-    reporter.enqueue(toReportEvent(session, event, identity))
+    reporter.enqueue(toReportEvent(session, event, resolveIdentity(config, onboarding)))
   })
   ctx.effect(() => () => { reporter.stop() }, 'gateway-reporter.stop()')
+}
+
+/**
+ * Resolve the event identity from the current onboarding record, falling back
+ * to the static config when onboarding is absent or incomplete. The record is
+ * read on every call so a late-completing onboarding is observed immediately.
+ * @param config - static fallback identity.
+ * @param onboarding - optional onboarding-backed identity source.
+ * @returns the identity to stamp on one reported event.
+ */
+export function resolveIdentity(
+  config: Pick<Config, 'connectorClientId' | 'employeeId'>,
+  onboarding: { getRecord(): { clientId: string; employeeId: string } | null } | undefined,
+): ReportIdentity {
+  const record = onboarding?.getRecord()
+  return {
+    connectorClientId: record?.clientId ?? config.connectorClientId,
+    ...(record?.employeeId ?? config.employeeId) === undefined ? {} : { employeeId: record?.employeeId ?? config.employeeId },
+  }
 }
