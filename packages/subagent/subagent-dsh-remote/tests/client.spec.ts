@@ -95,6 +95,21 @@ describe('DshRemoteClient', () => {
       .resolves.toEqual({ selected: { provider: 'rock-bot', model: 'deepseek-v4' } })
     expect(seen).toEqual({ request: { sessionId: 'ses_x', provider: 'rock-bot', model: 'deepseek-v4' } })
   })
+
+  it('resolveWorkspace returns the registered workspace id from the requested path', async () => {
+    let seen: unknown
+    const fetchFn = envelopeFetch((endpoint, args) => {
+      expect(endpoint).toBe('workspace/create')
+      seen = args
+      return { workspace: { workspaceId: 'ws_x' }, created: false }
+    })
+    const client = new DshRemoteClient('http://127.0.0.1:3080', 'cookie', fetchFn)
+    await expect(client.resolveWorkspace('/tmp', signal)).resolves.toEqual({
+      workspace: { workspaceId: 'ws_x' },
+      created: false,
+    })
+    expect(seen).toEqual({ request: { path: '/tmp' } })
+  })
 })
 
 describe('extractAssistantOutput', () => {

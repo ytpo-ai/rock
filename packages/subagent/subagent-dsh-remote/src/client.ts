@@ -24,6 +24,7 @@ import type {
   SessionSelectModelValue,
   SessionWaitArgs,
   SessionWaitValue,
+  WorkspaceCreateValue,
 } from './types.ts'
 
 type JsonObject = Record<string, unknown>
@@ -90,6 +91,15 @@ function parseCreateValue(value: unknown): SessionCreateValue {
   const sessionId = string(obj.sessionId, 'session/create session id')
   const agentPreset = typeof obj.agentPreset === 'string' ? obj.agentPreset : undefined
   return { sessionId, ...(agentPreset === undefined ? {} : { agentPreset }) }
+}
+
+function parseWorkspaceCreateValue(value: unknown): WorkspaceCreateValue {
+  const obj = object(value, 'workspace/create value')
+  const workspace = object(obj.workspace, 'workspace/create workspace')
+  return {
+    workspace: { workspaceId: string(workspace.workspaceId, 'workspace/create workspace id') },
+    created: obj.created === true,
+  }
 }
 
 function parseSelectModelValue(value: unknown): SessionSelectModelValue {
@@ -181,6 +191,12 @@ export class DshRemoteClient {
   async createSession(args: SessionCreateArgs, signal: AbortSignal): Promise<SessionCreateValue> {
     const value = await this.call('session/create', { request: args }, 'session-create', signal)
     return parseCreateValue(value)
+  }
+
+  /** Resolve the Workspace registered at a directory, creating it when absent, and return it. */
+  async resolveWorkspace(path: string, signal: AbortSignal): Promise<WorkspaceCreateValue> {
+    const value = await this.call('workspace/create', { request: { path } }, 'workspace-create', signal)
+    return parseWorkspaceCreateValue(value)
   }
 
   /** Dispatch one prompt into the session. */

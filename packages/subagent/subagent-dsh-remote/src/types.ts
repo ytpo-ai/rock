@@ -10,10 +10,20 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 
 /** `session/create` arguments. */
 export interface SessionCreateArgs {
-  /** Child working directory. */
+  /** Workspace the child session joins; exclusive with `cwd`. */
+  readonly workspaceId?: string
+  /** Child working directory; exclusive with `workspaceId`. */
   readonly cwd?: string
   /** Optional child preset id. */
   readonly agentPreset?: string
+}
+
+/** `workspace/create` result: the Workspace registered for the requested path. */
+export interface WorkspaceCreateValue {
+  /** The resolved (or newly created) Workspace identity. */
+  readonly workspace: { readonly workspaceId: string }
+  /** Whether the Workspace was created by this call. */
+  readonly created: boolean
 }
 
 /** `session/prompt` arguments. */
@@ -93,6 +103,7 @@ export interface SessionWaitValue {
 /** Where a DSH Remote run failure occurred. */
 export type DshRemoteFailureStage =
   | 'connect'
+  | 'workspace-create'
   | 'session-create'
   | 'select-model'
   | 'prompt'

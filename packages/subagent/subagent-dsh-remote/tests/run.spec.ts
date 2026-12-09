@@ -64,7 +64,12 @@ describe('textTask', () => {
   })
 })
 
-async function startWithFetch(fetchFn: typeof fetch, signal: AbortSignal, relayRoute?: DshRemoteRunSpec['relayRoute']): Promise<ReturnType<typeof startDshRemoteRun>> {
+async function startWithFetch(
+  fetchFn: typeof fetch,
+  signal: AbortSignal,
+  relayRoute?: DshRemoteRunSpec['relayRoute'],
+  workspaceId?: string,
+): Promise<ReturnType<typeof startDshRemoteRun>> {
   const ctx = new Context()
   const parent: Agent = await externalTestParent(ctx, '/tmp/dsh-remote-workspace')
   const request: SubagentStartRequest = {
@@ -76,6 +81,7 @@ async function startWithFetch(fetchFn: typeof fetch, signal: AbortSignal, relayR
     client: new DshRemoteClient('http://127.0.0.1:3080', 'cookie', fetchFn),
     cwd: '/tmp/dsh-remote-workspace',
     ...(relayRoute === undefined ? {} : { relayRoute }),
+    ...(workspaceId === undefined ? {} : { workspaceId }),
     waitTimeoutMs: 5,
   }
   return startDshRemoteRun(request, spec)
@@ -122,6 +128,24 @@ describe('startDshRemoteRun', () => {
     await expect(run.result).resolves.toEqual({ output: [{ type: 'text', text: 'OK' }], stopReason: 'completed' })
     expect(calls).toEqual(['session/create', 'session/selectModel', 'session/prompt', 'session/wait'])
     expect(selectModelArgs).toEqual({ request: { sessionId: 'ses_x', provider: 'rock-69a04a2574989e4972c4cbb9', model: 'deepseek-v4' } })
+  })
+
+  it('creates the session in the resolved workspace instead of a bare cwd', async () => {
+    let createArgs: unknown
+    const fetchFn = envelopeFetch((endpoint, args) => {
+      if (endpoint === 'session/create') {
+        createArgs = args
+        return { sessionId: 'ses_x' }
+      }
+      if (endpoint === 'session/prompt') return { accepted: true }
+      if (endpoint === 'session/wait') {
+        return { reason: 'idle', output: { records: [assistantRecord('OK')], truncated: false } }
+      }
+      throw new Error(`unexpected endpoint ${endpoint}`)
+    })
+    const run = await startWithFetch(fetchFn, new AbortController().signal, undefined, 'ws_x')
+    await expect(run.result).resolves.toEqual({ output: [{ type: 'text', text: 'OK' }], stopReason: 'completed' })
+    expect(createArgs).toEqual({ request: { workspaceId: 'ws_x' } })
   })
 
   it('maps an input-required wait to an error result', async () => {

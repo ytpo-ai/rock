@@ -157,9 +157,20 @@ class DshRemoteProvider implements SubagentProvider {
     const parentOptions = parentAgentOptionsForDelegation(request.parent)
     const parentNo = this.resolveBotNo(parentOptions.agentId)
     const relayRoute = resolveRelayRoute(parentOptions.agentId, parentOptions.model, parentNo)
+    // Resolve the Workspace already registered at the child cwd so the Host
+    // groups the session under it instead of leaving it ungrouped. Best-effort:
+    // a Host that predates this resolution, or a cwd with no Workspace, falls
+    // back to creating the session with the cwd alone.
+    let workspaceId: string | undefined
+    try {
+      workspaceId = (await client.resolveWorkspace(cwd, request.signal)).workspace.workspaceId
+    } catch (error) {
+      this.ctx.logger.warn(`subagent-dsh-remote "${this.name}": could not resolve a Workspace for cwd ${cwd}: ${error instanceof Error ? error.message : String(error)}`)
+    }
     const spec: DshRemoteRunSpec = {
       client,
       cwd,
+      ...(workspaceId === undefined ? {} : { workspaceId }),
       ...(this.config.agentPreset === undefined ? {} : { agentPreset: this.config.agentPreset }),
       ...(relayRoute === undefined ? {} : { relayRoute }),
       waitTimeoutMs: this.config.waitTimeoutMs,

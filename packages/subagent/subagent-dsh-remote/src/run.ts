@@ -37,6 +37,8 @@ export interface DshRemoteRunSpec {
   readonly client: DshRemoteClient
   /** Absolute parent working directory supplied as the session cwd. */
   readonly cwd: string
+  /** Optional resolved Workspace id the session joins instead of `cwd`. */
+  readonly workspaceId?: string
   /** Optional child preset id. */
   readonly agentPreset?: string
   /** Optional per-bot relay route applied to the session before the prompt. */
@@ -102,7 +104,7 @@ export async function startDshRemoteRun(request: SubagentStartRequest, spec: Dsh
   let startupStage: 'session-create' | 'select-model' | 'prompt' = 'session-create'
   try {
     const session = await spec.client.createSession({
-      cwd: spec.cwd,
+      ...(spec.workspaceId === undefined ? { cwd: spec.cwd } : { workspaceId: spec.workspaceId }),
       ...(spec.agentPreset === undefined ? {} : { agentPreset: spec.agentPreset }),
     }, request.signal)
     sessionId = session.sessionId
