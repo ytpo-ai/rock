@@ -389,7 +389,7 @@ export default class RockTasksController extends TypertRemoteService {
       skillPrefix = `\n\n以下技能指令在执行任务时应遵循：\n\n${blocks.join('\n\n')}\n\n---\n\n`
     }
 
-    return `${skillPrefix}${prompt}\n\n---\n任务上下文：\n- taskId: ${task.id}\n- projectId: ${task.projectId ?? '(无)'}\n- botId: ${botId}\n- 任务归档文件（追加回执到此文件）: ${receiptPath}`
+    return `${skillPrefix}${prompt}\n\n---\n执行要求：\n- 执行任务时优先遵循目标仓库根目录的 AGENTS.md（含开工前必读文档与 Git 工作流规范）。\n\n任务上下文：\n- taskId: ${task.id}\n- projectId: ${task.projectId ?? '(无)'}\n- botId: ${botId}\n- 任务归档文件（追加回执到此文件）: ${receiptPath}`
   }
 
   /** Register the launched DSH session (sessionId → bot + taskId) so the gateway can validate reported events and link them to the task. */

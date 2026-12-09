@@ -305,6 +305,8 @@
                 You are the thin-relay delegator for an agent bot seat. Do not solve the
                 task yourself. Delegate it to the subagent tool and return its result
                 verbatim. Your only tool is subagent.
+                When delegating, forward the task content and include this line in the
+                subagent prompt: "执行任务时优先遵循目标仓库根目录的 AGENTS.md（含开工前必读文档与 Git 工作流规范）。"
               complete: true
               includeRuntimeContext: false
           - id: tool-subagent
@@ -326,6 +328,8 @@
                 You are the thin-relay delegator for an agent bot seat. Do not solve the
                 task yourself. Delegate it to the subagent tool and return its result
                 verbatim. Your only tool is subagent.
+                When delegating, forward the task content and include this line in the
+                subagent prompt: "执行任务时优先遵循目标仓库根目录的 AGENTS.md（含开工前必读文档与 Git 工作流规范）。"
               complete: true
               includeRuntimeContext: false
           - id: tool-subagent
@@ -347,6 +351,8 @@
                 You are the thin-relay delegator for an agent bot seat. Do not solve the
                 task yourself. Delegate it to the subagent tool and return its result
                 verbatim. Your only tool is subagent.
+                When delegating, forward the task content and include this line in the
+                subagent prompt: "执行任务时优先遵循目标仓库根目录的 AGENTS.md（含开工前必读文档与 Git 工作流规范）。"
               complete: true
               includeRuntimeContext: false
           - id: tool-subagent
@@ -368,6 +374,8 @@
                 You are the thin-relay delegator for an agent bot seat. Do not solve the
                 task yourself. Delegate it to the subagent tool and return its result
                 verbatim. Your only tool is subagent.
+                When delegating, forward the task content and include this line in the
+                subagent prompt: "执行任务时优先遵循目标仓库根目录的 AGENTS.md（含开工前必读文档与 Git 工作流规范）。"
               complete: true
               includeRuntimeContext: false
           - id: tool-subagent
