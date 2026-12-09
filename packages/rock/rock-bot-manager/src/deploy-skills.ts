@@ -1,8 +1,9 @@
 /**
  * Deployment skill resolution for the Rock bot deploy flow. Fetches the
  * executor-targeted skill list from the connector-authorized Seagull endpoint
- * and renders it into the deploy task prompt; this module never writes skill
- * files because the install paths stay in the `rock-config-<tool>` skills.
+ * and renders it into the deploy task prompt. File staging and target resolution
+ * live in `deploy-skill-staging.ts`; this module keeps the legacy inline-markdown
+ * prompt path for executors without a known skill root.
  *
  * @module @rock/rock-bot-manager/deploy-skills
  */
