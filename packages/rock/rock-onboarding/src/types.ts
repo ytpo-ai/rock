@@ -25,6 +25,6 @@ export interface ConnectorKeyRecord extends ConnectorIdentity {
 export interface ConnectorKeyView extends ConnectorIdentity {
   /** Seagull backend base URL. */
   baseUrl: string
-  /** Masked raw key (e.g. `sk-connector-***`). */
+  /** Masked raw key (e.g. `sk-connector-cd34`). */
   maskedKey: string
 }

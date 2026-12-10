@@ -42,7 +42,7 @@ describe('ConnectorKeyService', () => {
     await service.addKey('http://localhost:3000', 'sk-connector-abc123')
     expect(service.getKeyView()).toEqual({
       baseUrl: 'http://localhost:3000',
-      maskedKey: 'sk-conne***',
+      maskedKey: 'sk-connector-c123',
       clientId: 'client-1',
       employeeId: 'emp-1',
     })

@@ -92,9 +92,10 @@ function validRecord(value: unknown): value is ConnectorKeyRecord {
     && typeof record.employeeId === 'string' && record.employeeId.length > 0
 }
 
-/** Mask a raw connector key to a short, stable prefix plus ellipsis. */
+/** Prefix shared by every connector key; the masked form keeps this plus the last four characters. */
+const CONNECTOR_PREFIX = 'sk-connector-'
+
+/** Mask a raw connector key to `sk-connector-<last-4>`, hiding the full key. */
 function maskKey(key: string): string {
-  const trimmed = key.trim()
-  if (trimmed.length <= 8) return '***'
-  return `${trimmed.slice(0, 8)}***`
+  return `${CONNECTOR_PREFIX}${key.trim().slice(-4)}`
 }
