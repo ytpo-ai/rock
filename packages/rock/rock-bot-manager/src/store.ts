@@ -4,7 +4,7 @@
  * validation and identity rules on top. Writes are atomic (temp file + rename)
  * so a crash never leaves a truncated bot list.
  *
- * @module @rock/rock-bot-manager/store
+ * @module @ytpo-ai/rock-bot-manager/store
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'

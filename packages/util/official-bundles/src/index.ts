@@ -7,7 +7,7 @@ import type { DshBundleManifest, PluginLocalizedMeta } from '@deepseek-ai/dsh-pa
 
 export {
   DEFAULT_PROFILE_BUNDLES, INSTALLATION_OWNED_PROFILE_TUPLES, ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES, PROFILE_TEMPLATES,
-  RETIRED_BUNDLES, type ProfileTemplate,
+  RENAMED_BUNDLES, RETIRED_BUNDLES, type ProfileTemplate,
 } from './bundles.ts'
 export { EXPERIMENTAL_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES, PROTECTED_PLUGINS } from './plugin-manager.ts'
 

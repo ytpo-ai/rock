@@ -8,7 +8,7 @@
  * Reads go through the file so an executing bot's direct receipt append is
  * always visible; the in-memory maps are only a history index.
  *
- * @module @rock/rock-tasks/work-records
+ * @module @ytpo-ai/rock-tasks/work-records
  */
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

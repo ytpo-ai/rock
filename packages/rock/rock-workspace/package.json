@@ -1,8 +1,7 @@
 {
-  "name": "@rock/rock-workspace",
+  "name": "@ytpo-ai/rock-workspace",
   "description": "Rock local workspace service: owns the employee workspace root and the task archive directory tree (tasks/ + projects/<id>/tasks/)",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -30,5 +29,8 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

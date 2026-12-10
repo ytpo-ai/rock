@@ -1,8 +1,7 @@
 {
-  "name": "@rock/rock-heartbeat",
+  "name": "@ytpo-ai/rock-heartbeat",
   "description": "Rock ConnectorClient heartbeat: periodically reports liveness to the Seagull ConnectorGateway",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -30,5 +29,8 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

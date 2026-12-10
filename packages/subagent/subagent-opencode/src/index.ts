@@ -6,7 +6,7 @@
  * list until the idle message settles the turn. The provider never spawns or
  * stops the OpenCode server itself.
  *
- * @module @deepseek-ai/dsh-subagent-opencode
+ * @module @ytpo-ai/rock-subagent-opencode
  */
 
 import { homedir } from 'node:os'
@@ -45,7 +45,7 @@ export const DEFAULT_POLL_INTERVAL_MS = 500
 
 /**
  * Derive the per-bot OpenCode agent id from a Seagull agent-bot id. This must
- * match the deploy flow's `rock-{agentBotId}` convention (`@rock/rock-bot-manager`
+ * match the deploy flow's `rock-{agentBotId}` convention (`@ytpo-ai/rock-bot-manager`
  * `providerIdFor`): the deploy flow writes an OpenCode agent with this exact id.
  * @param agentBotId - the Seagull agent-bot id (parent `agentOptions.agentId`).
  * @returns the OpenCode agent id the deploy flow registered for that bot.

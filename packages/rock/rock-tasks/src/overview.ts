@@ -3,7 +3,7 @@
  * queue and the local adapter request log into counts, per-period totals, and a
  * per-bot leaderboard. Periods use Asia/Shanghai day/week/month bounds.
  *
- * @module @rock/rock-tasks/overview
+ * @module @ytpo-ai/rock-tasks/overview
  */
 import type { OverviewBotRow, RockOverview, TaskBot, TaskSummary } from './types.ts'
 

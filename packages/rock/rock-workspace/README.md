@@ -3,7 +3,7 @@ description: "Rock employee workspace service: the local root directory that own
 kind: "package-reference"
 ---
 
-# @rock/rock-workspace
+# @ytpo-ai/rock-workspace
 
 ## Summary
 
@@ -15,7 +15,7 @@ Mount it and read the service through `ctx.rockWorkspace` (or `ctx.get('rockWork
 
 ```yaml
 - id: rock-workspace
-  name: '@rock/rock-workspace'
+  name: '@ytpo-ai/rock-workspace'
   config:
     workspacePath: .rock/workspace.json
     defaultRoot: ~/Documents/SeagullWorkspace

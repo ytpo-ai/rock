@@ -4,7 +4,7 @@
  * body in the `{ code, message, data }` envelope, so the rows live under
  * `body.data.tasks`.
  *
- * @module @rock/rock-tasks/tasks
+ * @module @ytpo-ai/rock-tasks/tasks
  */
 import type { TaskSkill, TaskSummary } from './types.ts'
 

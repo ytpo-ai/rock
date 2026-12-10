@@ -3,7 +3,7 @@
  * only when the record lacks them, so legacy JSONL entries (written before the
  * fields existed) still resolve a display name and tool from the live identity.
  *
- * @module @rock/rock-observability/relay-log
+ * @module @ytpo-ai/rock-observability/relay-log
  */
 import type { RelayForwardLog } from './types.ts'
 

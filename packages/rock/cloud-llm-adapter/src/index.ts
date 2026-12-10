@@ -11,7 +11,7 @@
  *
  * ```yaml
  * - id: llm-cloud
- *   name: '@rock/cloud-llm-adapter'
+ *   name: '@ytpo-ai/rock-cloud-llm-adapter'
  *   config:
  *     providers:
  *       seagull-cloud:
@@ -23,11 +23,11 @@
  *         models: [deepseek-chat, deepseek-reasoner]
  * ```
  *
- * @module @rock/cloud-llm-adapter
+ * @module @ytpo-ai/rock-cloud-llm-adapter
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { RotatingJsonlLog } from '@rock/rock-log-store'
+import { RotatingJsonlLog } from '@ytpo-ai/rock-log-store'
 import { CloudLlmAdapter } from './adapter.ts'
 import type { LlmRequestLog } from './types.ts'
 

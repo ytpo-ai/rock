@@ -5,7 +5,7 @@
  *
  * ```yaml
  * - id: seagull-identity
- *   name: '@rock/seagull-identity'
+ *   name: '@ytpo-ai/rock-seagull-identity'
  *   config:
  *     gatewayUrl: http://127.0.0.1:3000/v1/connectors/clients/claims
  *     employeeId: employee-a
@@ -15,11 +15,11 @@
  *       agent-bot-D: pi
  * ```
  *
- * @module @rock/seagull-identity
+ * @module @ytpo-ai/rock-seagull-identity
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type { BotDefinition } from '@rock/rock-bot-manager'
+import type { BotDefinition } from '@ytpo-ai/rock-bot-manager'
 import { SeagullIdentityService } from './service.ts'
 import type { ToolType } from './types.ts'
 

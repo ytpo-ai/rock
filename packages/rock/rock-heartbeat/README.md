@@ -1,4 +1,4 @@
-# @rock/rock-heartbeat
+# @ytpo-ai/rock-heartbeat
 
 Rock ConnectorClient 的心跳插件：解析 `rock-onboarding` 的 connector 身份，周期性向 Seagull ConnectorGateway 发送存活心跳，云端据此推导每个 Rock 的在线/离线状态并记录来源 IP。
 
@@ -8,7 +8,7 @@ Rock ConnectorClient 的心跳插件：解析 `rock-onboarding` 的 connector �
 
 ```yaml
 - id: rock-heartbeat
-  name: '@rock/rock-heartbeat'
+  name: '@ytpo-ai/rock-heartbeat'
   config:
     heartbeatIntervalMs: 30000
 ```

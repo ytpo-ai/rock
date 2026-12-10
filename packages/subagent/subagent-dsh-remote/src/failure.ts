@@ -3,7 +3,7 @@
  * derived only from structured facts, plus startup-wrapping helpers. The
  * client and run lifecycle share this module.
  *
- * @module @deepseek-ai/dsh-subagent-dsh-remote/failure
+ * @module @ytpo-ai/rock-subagent-dsh-remote/failure
  */
 
 import type { DshRemoteFailureFacts } from './types.ts'

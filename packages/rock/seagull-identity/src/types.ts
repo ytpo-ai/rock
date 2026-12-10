@@ -2,7 +2,7 @@
  * Rock identity vocabulary: the Seagull seat claim (D-033) and the local tool
  * binding that maps a claimed agent bot to an execution backend.
  */
-import type { BotModelInfo } from '@rock/rock-bot-manager'
+import type { BotModelInfo } from '@ytpo-ai/rock-bot-manager'
 
 /** One Seagull seat claim: an agent bot claimed by one employee (D-033). */
 export interface SeatClaim {

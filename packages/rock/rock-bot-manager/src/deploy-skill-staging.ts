@@ -7,7 +7,7 @@
  * then atomically replaces the target file with a shell `cp` + `mv`, instead of
  * transcribing the markdown from the prompt.
  *
- * @module @rock/rock-bot-manager/deploy-skill-staging
+ * @module @ytpo-ai/rock-bot-manager/deploy-skill-staging
  */
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'

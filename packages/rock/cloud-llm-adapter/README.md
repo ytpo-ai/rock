@@ -1,4 +1,4 @@
-# @rock/cloud-llm-adapter
+# @ytpo-ai/rock-cloud-llm-adapter
 
 Rock ConnectorClient 的 LLM adapter：把 Harness LLM seam（`ctx.llm`）的模型调用按 **per-provider** 路由到对应的 OpenAI-compatible 端点——任意官方 API（DeepSeek / OpenAI / Qwen / …）+ apiKey 直连，`seagull-cloud` 只是其中一个 provider。
 
@@ -8,7 +8,7 @@ Rock ConnectorClient 的 LLM adapter：把 Harness LLM seam（`ctx.llm`）的模
 
 ```yaml
 - id: llm-cloud
-  name: '@rock/cloud-llm-adapter'
+  name: '@ytpo-ai/rock-cloud-llm-adapter'
   config:
     providers:
       seagull-cloud:

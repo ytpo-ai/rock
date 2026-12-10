@@ -1,5 +1,5 @@
 /** Client helpers for the project card list: search filter and directory label. */
-import type { ProjectRow } from '@rock/rock-project-manager/types'
+import type { ProjectRow } from '@ytpo-ai/rock-project-manager/types'
 
 /**
  * Filter project rows by a case-insensitive contiguous substring over name,

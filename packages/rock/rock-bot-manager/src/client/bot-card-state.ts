@@ -4,9 +4,9 @@
  * detail drawer, and the dedicated assistant has none of them because it needs
  * neither an external tool nor a debug run.
  *
- * @module @rock/rock-bot-manager/client/bot-card-state
+ * @module @ytpo-ai/rock-bot-manager/client/bot-card-state
  */
-import type { BotDeploymentRow, BotRow } from '@rock/rock-bot-manager/types'
+import type { BotDeploymentRow, BotRow } from '@ytpo-ai/rock-bot-manager/types'
 
 /** One bot's deployment status, including the pre-record `undeployed` state. */
 export type BotDeployStatus = BotDeploymentRow['status']

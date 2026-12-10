@@ -1,8 +1,7 @@
 {
-  "name": "@rock/rock-tool-inventory",
+  "name": "@ytpo-ai/rock-tool-inventory",
   "description": "Rock tool inventory: probes the machine for installed agent tools (Codex/Pi/OpenCode/DSH/Claude Code) and exposes a read-only console panel",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -84,5 +83,8 @@
     "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

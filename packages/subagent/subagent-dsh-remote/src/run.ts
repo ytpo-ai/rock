@@ -5,7 +5,7 @@
  * never-reject result contract. Disposal cancels the active turn only; the
  * Host and its session persist.
  *
- * @module @deepseek-ai/dsh-subagent-dsh-remote/run
+ * @module @ytpo-ai/rock-subagent-dsh-remote/run
  */
 
 import { randomUUID } from 'node:crypto'

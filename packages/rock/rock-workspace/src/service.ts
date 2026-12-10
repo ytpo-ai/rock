@@ -4,7 +4,7 @@
  * the mirrored project list persist as small JSON files beside the connector
  * key.
  *
- * @module @rock/rock-workspace/service
+ * @module @ytpo-ai/rock-workspace/service
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'

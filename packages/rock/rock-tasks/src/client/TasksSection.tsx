@@ -8,7 +8,7 @@ import {
   IconWarningTriangleOutlineRegular, Input, Menu, Modal, SegmentedTabs, StateDot, Tag, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { StateDotState, TagTone } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { TaskBot, TaskSummary, TaskWorkRecord } from '@rock/rock-tasks/types'
+import type { TaskBot, TaskSummary, TaskWorkRecord } from '@ytpo-ai/rock-tasks/types'
 import type { RockTasksKey } from './locales.ts'
 import { STATUS_ORDER, statusLabel } from './status.ts'
 import css from './rock-tasks.module.css'

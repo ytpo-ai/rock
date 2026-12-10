@@ -5,7 +5,7 @@
  * `session/wait` journal. Every response is parsed and validated here — the
  * HTTP JSON wire is where a malformed or unexpected payload is rejected.
  *
- * @module @deepseek-ai/dsh-subagent-dsh-remote/client
+ * @module @ytpo-ai/rock-subagent-dsh-remote/client
  */
 
 import { randomUUID } from 'node:crypto'

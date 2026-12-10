@@ -5,7 +5,7 @@
  * gap for tools the detection never covered. Pure so the controller stays thin
  * and the logic is unit-testable without a live inventory.
  *
- * @module @rock/rock-bot-manager/installed
+ * @module @ytpo-ai/rock-bot-manager/installed
  */
 
 /** Minimal status shape the merge needs; shared across the two tool sources. */

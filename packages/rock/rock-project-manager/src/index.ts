@@ -5,13 +5,13 @@
  *
  * ```yaml
  * - id: rock-project-manager
- *   name: '@rock/rock-project-manager'
+ *   name: '@ytpo-ai/rock-project-manager'
  *   config:
  *     projectsUrl: http://127.0.0.1:3100/v1/connectors/gateway/projects
  *     employeeId: employee-a
  * ```
  *
- * @module @rock/rock-project-manager
+ * @module @ytpo-ai/rock-project-manager
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'

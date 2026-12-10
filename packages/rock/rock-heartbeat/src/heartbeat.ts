@@ -2,7 +2,7 @@
  * Rock ConnectorClient heartbeat core: periodically resolves the connector
  * identity and POSTs a liveness beat to the Seagull ConnectorGateway.
  *
- * @module @rock/rock-heartbeat/heartbeat
+ * @module @ytpo-ai/rock-heartbeat/heartbeat
  */
 
 /** Resolved identity used to send one heartbeat. */

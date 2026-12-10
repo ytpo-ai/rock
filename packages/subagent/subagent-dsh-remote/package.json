@@ -1,7 +1,7 @@
 {
-  "name": "@deepseek-ai/dsh-subagent-dsh-remote",
+  "name": "@ytpo-ai/rock-subagent-dsh-remote",
   "description": "One-shot dsh web Remote API subagent provider over the Typert HTTP unary protocol",
-  "version": "0.2.2-rc.3",
+  "version": "0.1.0",
   "publishConfig": {
     "access": "public"
   },

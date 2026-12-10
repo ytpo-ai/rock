@@ -1,7 +1,7 @@
 /** LLM proxy checklist content: the provider and model fields a user pastes into DSH's custom model API. */
 import type { ReactElement, ReactNode } from 'react'
 import { Button, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { LlmProxyChecklist } from '@rock/rock-bot-manager/types'
+import type { LlmProxyChecklist } from '@ytpo-ai/rock-bot-manager/types'
 import type { RockBotManagerKey } from './locales.ts'
 import { wireProtocolLabel } from './wire-protocol.ts'
 import css from './rock-bot-manager.module.css'

@@ -2,7 +2,7 @@
  * The console's log display setting: how many entries one log page shows. The
  * dialog offers a few recommended page sizes plus one manual entry.
  *
- * @module @rock/rock-observability/client/LogDisplayDialog
+ * @module @ytpo-ai/rock-observability/client/LogDisplayDialog
  */
 import { useState, type ReactElement } from 'react'
 import { Button, Input, Modal, Pill } from '@deepseek-ai/dsh-client-ui-primitives'

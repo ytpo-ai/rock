@@ -4,7 +4,7 @@
  * OpenAI-compatible provider + apiKey reference) and its execution backend,
  * independent of the Seagull seat-claim model.
  *
- * @module @rock/rock-bot-manager/types
+ * @module @ytpo-ai/rock-bot-manager/types
  */
 
 /** Local execution backend a bot delegates to through `tool-subagent` (e.g. codex / pi / dsh / acp / claude-code). */

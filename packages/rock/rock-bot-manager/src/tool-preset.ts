@@ -5,7 +5,7 @@
  * service channel instead of a one-shot CLI. Unknown bindings fall back to
  * codex.
  *
- * @module @rock/rock-bot-manager/tool-preset
+ * @module @ytpo-ai/rock-bot-manager/tool-preset
  */
 
 /**

@@ -4,7 +4,7 @@
  * resolve the agent bot from the path, stamp the forwarded request with Rock
  * provenance (D-034), and stream the cloud LLM Proxy response back.
  *
- * @module @rock/rock-llm-relay/relay
+ * @module @ytpo-ai/rock-llm-relay/relay
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { PROVENANCE_HEADERS, type RelayRoute, type RockLlmRelayOptions } from './types.ts'

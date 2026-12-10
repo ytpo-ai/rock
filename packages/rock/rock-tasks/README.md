@@ -1,4 +1,4 @@
-# @rock/rock-tasks
+# @ytpo-ai/rock-tasks
 
 Rock task console for the `rock` profile's web surface. Polls the Seagull task queue (`GET /v1/connectors/gateway/tasks`) and projects the rows for two console panels: the **Overview** (which bot is running which task) and **Tasks** (the flat queue).
 

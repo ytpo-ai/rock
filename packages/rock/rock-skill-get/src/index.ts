@@ -5,7 +5,7 @@
  * fetch the full content, which the proxy scopes to the employee's bot binding
  * pool. Named exports preserve loader injection metadata.
  *
- * @module @rock/rock-skill-get
+ * @module @ytpo-ai/rock-skill-get
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'

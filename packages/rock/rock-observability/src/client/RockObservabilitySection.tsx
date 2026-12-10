@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { Button, IconRefreshOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { AdapterRequestLog, BotOption, ObservabilityRow, RelayForwardLog } from '@rock/rock-observability/types'
+import type { AdapterRequestLog, BotOption, ObservabilityRow, RelayForwardLog } from '@ytpo-ai/rock-observability/types'
 import type { RockObservabilityKey } from './locales.ts'
 import { LogDisplayDialog } from './LogDisplayDialog.tsx'
 import {

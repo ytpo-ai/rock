@@ -3,7 +3,7 @@
  * ordered `BotRow[]` with source-driven permissions. Pure and synchronous so
  * the controller can keep it unit-tested in isolation.
  *
- * @module @rock/rock-bot-manager/unify
+ * @module @ytpo-ai/rock-bot-manager/unify
  */
 import type { BotDefinition, BotModelInfo, BotRow, BotSource } from './types.ts'
 

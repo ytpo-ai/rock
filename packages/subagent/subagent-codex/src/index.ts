@@ -115,7 +115,7 @@ export function resolveCodexModel(
 /**
  * Derive the per-bot Codex model-provider id from a Seagull agent-bot id. This
  * must match the deploy flow's `rock-{agentBotId}` convention
- * (`@rock/rock-bot-manager` `providerIdFor`): the deploy flow registers the
+ * (`@ytpo-ai/rock-bot-manager` `providerIdFor`): the deploy flow registers the
  * Codex provider under this exact id in `~/.codex/config.toml`.
  * @param agentBotId - the Seagull agent-bot id (parent `agentOptions.agentId`).
  * @returns the Codex model-provider id the deploy flow registered for that bot.

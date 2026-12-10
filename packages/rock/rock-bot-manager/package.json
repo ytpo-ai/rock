@@ -1,8 +1,7 @@
 {
-  "name": "@rock/rock-bot-manager",
+  "name": "@ytpo-ai/rock-bot-manager",
   "description": "Rock local bot manager: persists and serves locally-defined agent bots (BotDefinition) on the employee workbench, with a console management panel and tool-binding lock",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -81,8 +80,11 @@
     "@deepseek-ai/dsh-client-ui-layout": "workspace:*",
     "@deepseek-ai/dsh-client-ui-sidebar": "workspace:*",
     "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
-    "@rock/rock-tool-inventory": "workspace:*",
+    "@ytpo-ai/rock-tool-inventory": "workspace:*",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

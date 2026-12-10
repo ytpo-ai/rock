@@ -1,8 +1,7 @@
 {
-  "name": "@rock/rock-tasks",
+  "name": "@ytpo-ai/rock-tasks",
   "description": "Rock task console: polls the Seagull task queue and serves the overview (bot↔task) and task-management console panels",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -66,7 +65,7 @@
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
-    "@rock/rock-bot-manager": "workspace:*"
+    "@ytpo-ai/rock-bot-manager": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -82,5 +81,8 @@
     "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

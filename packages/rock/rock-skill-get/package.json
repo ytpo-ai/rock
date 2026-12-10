@@ -1,8 +1,7 @@
 {
-  "name": "@rock/rock-skill-get",
+  "name": "@ytpo-ai/rock-skill-get",
   "description": "Rock skill retrieval tool: the dedicated assistant fetches a bound skill's full content by slug from Seagull",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -32,5 +31,8 @@
   "devDependencies": {
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

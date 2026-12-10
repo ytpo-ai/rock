@@ -4,7 +4,7 @@
  * Every response is parsed and validated here — the HTTP JSON wire is where a
  * malformed or unexpected payload is rejected instead of trusted.
  *
- * @module @deepseek-ai/dsh-subagent-opencode/client
+ * @module @ytpo-ai/rock-subagent-opencode/client
  */
 
 import { readFileSync } from 'node:fs'

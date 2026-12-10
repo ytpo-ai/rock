@@ -3,7 +3,7 @@
  * Identity rules (unique non-empty id) and field validation live here; the
  * store below persists whatever this service commits.
  *
- * @module @rock/rock-bot-manager/service
+ * @module @ytpo-ai/rock-bot-manager/service
  */
 import type { ApiProtocol, BotDefinition, BotInputType, BotLlm, BotReasoning, BotTool, DeploymentRecord } from './types.ts'
 import type { BindingStore, BotStore, DeploymentStore } from './store.ts'

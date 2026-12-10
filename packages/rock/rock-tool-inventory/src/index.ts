@@ -9,14 +9,14 @@
  *
  * ```yaml
  * - id: rock-tool-inventory
- *   name: '@rock/rock-tool-inventory'
+ *   name: '@ytpo-ai/rock-tool-inventory'
  *   config:
  *     tools:
  *       - { id: codex, command: codex }
  *       - { id: pi, command: pi }
  * ```
  *
- * @module @rock/rock-tool-inventory
+ * @module @ytpo-ai/rock-tool-inventory
  */
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'

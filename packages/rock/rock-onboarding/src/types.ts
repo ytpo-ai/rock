@@ -2,7 +2,7 @@
  * Rock onboarding vocabulary: the resolved connector-client identity and the
  * locally persisted key record (including the Seagull base URL).
  *
- * @module @rock/rock-onboarding/types
+ * @module @ytpo-ai/rock-onboarding/types
  */
 
 /** Employee-level identity resolved from a connector key. */

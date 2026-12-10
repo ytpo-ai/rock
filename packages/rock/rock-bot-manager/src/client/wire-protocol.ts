@@ -1,4 +1,4 @@
-import type { WireProtocol } from '@rock/rock-bot-manager/types'
+import type { WireProtocol } from '@ytpo-ai/rock-bot-manager/types'
 import type { RockBotManagerKey } from './locales.ts'
 
 /** Whether a string is one of the three wire protocols the relay routes. */

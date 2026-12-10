@@ -7,7 +7,7 @@ import {
   Button, IconEditOutlineRegular, IconFolderOpenOutlineRegular, IconRefreshOutlineRegular,
   IconSearchOutlineRegular, Input, Modal, StateDot, Tag, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ProjectRow } from '@rock/rock-project-manager/types'
+import type { ProjectRow } from '@ytpo-ai/rock-project-manager/types'
 import { filterProjects, projectDirLabel } from './filter.ts'
 import css from './rock-project-manager.module.css'
 

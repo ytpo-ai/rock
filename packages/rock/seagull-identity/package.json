@@ -1,8 +1,7 @@
 {
-  "name": "@rock/seagull-identity",
+  "name": "@ytpo-ai/rock-seagull-identity",
   "description": "Rock ConnectorClient identity plugin: syncs Seagull seat claims (agent bot ↔ employee) and local tool bindings, and renders the agent-loop agent entries",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -32,6 +31,9 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-agent": "workspace:*",
-    "@rock/rock-bot-manager": "workspace:*"
+    "@ytpo-ai/rock-bot-manager": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -2,7 +2,7 @@
  * Tool connection config normalization and backfill, pure functions so the
  * controller stays thin and the logic is unit-testable without a live filesystem.
  *
- * @module @rock/rock-tool-inventory/connection
+ * @module @ytpo-ai/rock-tool-inventory/connection
  */
 import type { ToolClientType, ToolConnectionConfig, ToolConnectionPatch } from './types.ts'
 

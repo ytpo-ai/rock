@@ -1,4 +1,4 @@
-# @rock/rock-tool-inventory
+# @ytpo-ai/rock-tool-inventory
 
 Rock tool inventory for the `rock` profile's web surface. Probes the machine for installed agent tools (Codex, Pi, OpenCode, DSH, Claude Code) and exposes a read-only Remote list consumed by the console's "Runners" panel.
 

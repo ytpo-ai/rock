@@ -3,7 +3,7 @@
  * provider. This module carries types only; runtime validation lives in
  * {@link ./client.ts}.
  *
- * @module @deepseek-ai/dsh-subagent-dsh-remote/types
+ * @module @ytpo-ai/rock-subagent-dsh-remote/types
  */
 
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'

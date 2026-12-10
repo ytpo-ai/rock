@@ -3,7 +3,7 @@
  * queue holds at least one active (non-terminal) entry keeps its tool binding
  * locked until those tasks settle.
  *
- * @module @rock/rock-bot-manager/tasks
+ * @module @ytpo-ai/rock-bot-manager/tasks
  */
 
 /** Task statuses that keep a bot's binding locked. */

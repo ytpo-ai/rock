@@ -7,7 +7,7 @@
  *
  * ```yaml
  * - id: llm-relay
- *   name: '@rock/rock-llm-relay'
+ *   name: '@ytpo-ai/rock-llm-relay'
  *   config:
  *     host: 127.0.0.1
  *     port: 4090
@@ -16,11 +16,11 @@
  *     keyPath: ../.rock/relay-key.json
  * ```
  *
- * @module @rock/rock-llm-relay
+ * @module @ytpo-ai/rock-llm-relay
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { RotatingJsonlLog } from '@rock/rock-log-store'
+import { RotatingJsonlLog } from '@ytpo-ai/rock-log-store'
 import { RelayKeyService } from './key-service.ts'
 import { RockLlmRelay } from './relay.ts'
 import type { RelayForwardLog, RockLlmRelayFacts } from './types.ts'

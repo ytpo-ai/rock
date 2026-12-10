@@ -1,8 +1,7 @@
 {
-  "name": "@rock/rock-onboarding",
+  "name": "@ytpo-ai/rock-onboarding",
   "description": "Rock onboarding: first-run connector-key entry, local identity persistence, and resolution against the Seagull gateway",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -81,5 +80,8 @@
     "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -5,7 +5,7 @@
  * live in `deploy-skill-staging.ts`; this module keeps the legacy inline-markdown
  * prompt path for executors without a known skill root.
  *
- * @module @rock/rock-bot-manager/deploy-skills
+ * @module @ytpo-ai/rock-bot-manager/deploy-skills
  */
 import type { DeploySkill } from './types.ts'
 

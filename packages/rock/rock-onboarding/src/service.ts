@@ -2,7 +2,7 @@
  * Rock onboarding key store: persists the Seagull base URL and employee
  * connector key locally, and resolves a pasted key against that base URL.
  *
- * @module @rock/rock-onboarding/service
+ * @module @ytpo-ai/rock-onboarding/service
  */
 import { readFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'

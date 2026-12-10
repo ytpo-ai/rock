@@ -3,7 +3,7 @@ description: "dsh web Remote API 子代理后端：面向选择委派 provider�
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-subagent-dsh-remote
+# @ytpo-ai/rock-subagent-dsh-remote
 
 [English](README.md) | 中文
 
@@ -41,7 +41,7 @@ launch token 只打印在 Host 的 stdout 启动 URL 里（`dsh web: http://127.
 
 ```yaml
 - id: subagent-dsh-remote
-  name: '@deepseek-ai/dsh-subagent-dsh-remote'
+  name: '@ytpo-ai/rock-subagent-dsh-remote'
   config:
     providerName: dsh-remote
     baseUrl: http://127.0.0.1:3080

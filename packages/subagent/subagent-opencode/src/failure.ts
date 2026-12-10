@@ -4,7 +4,7 @@
  * run lifecycle share this module so HTTP errors and startup failures carry
  * one consistent vocabulary.
  *
- * @module @deepseek-ai/dsh-subagent-opencode/failure
+ * @module @ytpo-ai/rock-subagent-opencode/failure
  */
 
 import type { OpencodeFailureFacts } from './types.ts'

@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { Button, SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { OverviewBotRow, RockOverview } from '@rock/rock-tasks/types'
+import type { OverviewBotRow, RockOverview } from '@ytpo-ai/rock-tasks/types'
 import css from './rock-tasks.module.css'
 
 /** Host operations injected into the Cordis-free overview component. */

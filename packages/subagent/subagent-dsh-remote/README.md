@@ -3,7 +3,7 @@ description: "The dsh web Remote API subagent backend for users and maintainers 
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-subagent-dsh-remote
+# @ytpo-ai/rock-subagent-dsh-remote
 
 English | [中文](README.zh.md)
 
@@ -41,7 +41,7 @@ The launch token is only printed to the Host's stdout startup URL (`dsh web: htt
 
 ```yaml
 - id: subagent-dsh-remote
-  name: '@deepseek-ai/dsh-subagent-dsh-remote'
+  name: '@ytpo-ai/rock-subagent-dsh-remote'
   config:
     providerName: dsh-remote
     baseUrl: http://127.0.0.1:3080

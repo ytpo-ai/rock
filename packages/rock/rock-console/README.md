@@ -1,4 +1,4 @@
-# @rock/rock-console
+# @ytpo-ai/rock-console
 
 Rock workbench console shell for the `rock` profile's web surface. The Rock console has no conversational chat surface, so it must open on a panel rather than the empty conversation area.
 
