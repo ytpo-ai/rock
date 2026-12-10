@@ -7,7 +7,7 @@
  * carrying the agent API key as a Bearer credential plus the harness
  * attribution headers.
  *
- * @module @rock/cloud-llm-adapter/adapter
+ * @module @ytpo-ai/rock-cloud-llm-adapter/adapter
  */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { attributionHeaders, LlmAdapter, LlmError } from '@deepseek-ai/dsh-llm'

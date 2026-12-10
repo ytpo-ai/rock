@@ -5,13 +5,13 @@
  *
  * ```yaml
  * - id: rock-tasks
- *   name: '@rock/rock-tasks'
+ *   name: '@ytpo-ai/rock-tasks'
  *   config:
  *     tasksUrl: http://127.0.0.1:3000/v1/connectors/gateway/tasks
  *     employeeId: employee-a
  * ```
  *
- * @module @rock/rock-tasks
+ * @module @ytpo-ai/rock-tasks
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
@@ -23,7 +23,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { projectsFrom, taskFrom, tasksFrom } from './tasks.ts'
-import { presetForToolType } from '@rock/rock-bot-manager'
+import { presetForToolType } from '@ytpo-ai/rock-bot-manager'
 import { TaskArchiveStore } from './work-records.ts'
 import type { ArchivedTaskSummary, RockOverview, TaskBot, TaskSummary, TaskWorkRecord } from './types.ts'
 import { foldOverview, type OverviewAdapterLog } from './overview.ts'

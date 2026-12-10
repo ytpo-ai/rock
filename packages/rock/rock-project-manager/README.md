@@ -3,7 +3,7 @@ description: "Rock project manager: syncs employee-visible Seagull projects and 
 kind: "package-reference"
 ---
 
-# @rock/rock-project-manager
+# @ytpo-ai/rock-project-manager
 
 ## Summary
 
@@ -15,7 +15,7 @@ Mount it and read the Remote through `ctx.rockProjects` (Host) or `remote.rockPr
 
 ```yaml
 - id: rock-project-manager
-  name: '@rock/rock-project-manager'
+  name: '@ytpo-ai/rock-project-manager'
   config:
     projectsUrl: http://127.0.0.1:3100/v1/connectors/gateway/projects
     employeeId: employee-a

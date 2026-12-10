@@ -3,7 +3,7 @@
  * projected for the overview and task-management console panels, plus the
  * per-task archive record kinds written into each task JSONL file.
  *
- * @module @rock/rock-tasks/types
+ * @module @ytpo-ai/rock-tasks/types
  */
 
 /** One skill associated with a task, as projected from the cloud work-queue API. */

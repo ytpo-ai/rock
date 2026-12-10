@@ -4,7 +4,7 @@
  * §6.2) that the Seagull ConnectorGateway understands. Unknown event types pass
  * through unchanged, so the durable log never silently drops a required event.
  *
- * @module @rock/gateway-reporter/m3
+ * @module @ytpo-ai/rock-gateway-reporter/m3
  */
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 

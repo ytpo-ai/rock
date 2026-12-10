@@ -24,7 +24,7 @@ export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
     bundles: ['@deepseek-ai/dsh-sdk-minimal'],
   },
   rock: {
-    bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-rock-app'],
+    bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@ytpo-ai/rock-app'],
   },
 }
 
@@ -34,6 +34,14 @@ export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
  */
 export const INSTALLATION_OWNED_PROFILE_TUPLES: Readonly<Record<string, readonly string[]>> = {
   headless: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless'],
+}
+
+/**
+ * Bundle names an earlier release shipped that the current installation renamed; app-boot rewrites an exact
+ * name in any profile's bundle list to the current name, preserving unrelated bundles.
+ */
+export const RENAMED_BUNDLES: Readonly<Record<string, string>> = {
+  '@deepseek-ai/dsh-rock-app': '@ytpo-ai/rock-app',
 }
 
 /** Bundles an earlier release shipped and the installation no longer carries; app-boot removes them from profiles. */

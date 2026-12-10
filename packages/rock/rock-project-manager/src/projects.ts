@@ -3,7 +3,7 @@
  * `{ data: { projects: [...] } }` envelope into id/name/slug rows, then fold
  * the workspace directory resolver into display rows.
  *
- * @module @rock/rock-project-manager/projects
+ * @module @ytpo-ai/rock-project-manager/projects
  */
 import type { ProjectRow } from './types.ts'
 

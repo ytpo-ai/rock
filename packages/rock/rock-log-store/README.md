@@ -1,4 +1,4 @@
-# @rock/rock-log-store
+# @ytpo-ai/rock-log-store
 
 Rock 本地日志存储：**按大小滚动的 appender-only JSONL 日志** + 有界内存环 + 跨「活动文件 + 已滚动分片」的 newest-first 翻页。Rock 的转发日志（`rock-llm-relay`）与 LLM adapter 请求日志（`cloud-llm-adapter`）共用这一份实现。
 

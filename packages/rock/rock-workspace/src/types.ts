@@ -2,7 +2,7 @@
  * Rock workspace vocabulary: the local employee workspace root that owns the
  * task archive directory tree.
  *
- * @module @rock/rock-workspace/types
+ * @module @ytpo-ai/rock-workspace/types
  */
 
 /** Persisted workspace state. */

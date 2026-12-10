@@ -5,7 +5,7 @@
  * and `false` for a network/socket error, a timeout, or a tool without a
  * resident service. Probes are best-effort and never throw.
  *
- * @module @rock/rock-tool-inventory/service-probe
+ * @module @ytpo-ai/rock-tool-inventory/service-probe
  */
 import { connect } from 'node:net'
 import { existsSync, readFileSync } from 'node:fs'

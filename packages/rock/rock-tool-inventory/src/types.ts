@@ -3,7 +3,7 @@
  * workbench, its detected install/run state, and the assistant-LLM detection
  * progress exposed to the panel.
  *
- * @module @rock/rock-tool-inventory/types
+ * @module @ytpo-ai/rock-tool-inventory/types
  */
 
 /** One probe target: a stable tool id and the CLI command that identifies it. */

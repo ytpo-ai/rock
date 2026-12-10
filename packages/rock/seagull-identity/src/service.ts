@@ -3,10 +3,10 @@
  * ConnectorGateway (with a local file fallback), resolves local tool bindings,
  * and renders the `dsh-agent-loop` agent entries for the claimed bots.
  *
- * @module @rock/seagull-identity/service
+ * @module @ytpo-ai/rock-seagull-identity/service
  */
 import { readFile } from 'node:fs/promises'
-import type { BotDefinition } from '@rock/rock-bot-manager'
+import type { BotDefinition } from '@ytpo-ai/rock-bot-manager'
 import type { AgentLoopPatch, AssistantRef, RenderedAgent, SeatClaim, ToolBinding, ToolType } from './types.ts'
 
 /** Constructor options owned by the plugin's `apply`. */

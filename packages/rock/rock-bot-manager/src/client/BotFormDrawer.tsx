@@ -3,7 +3,7 @@ import { useState, type FormEvent, type ReactElement } from 'react'
 import {
   Button, Checkbox, IconPlusOutlineRegular, IconSaveOutlineRegular, Input, Menu, Modal, Switch,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ApiProtocol, BotInput, BotInputType, BotLlm, BotReasoningLevel } from '@rock/rock-bot-manager/types'
+import type { ApiProtocol, BotInput, BotInputType, BotLlm, BotReasoningLevel } from '@ytpo-ai/rock-bot-manager/types'
 import type { RockBotManagerKey } from './locales.ts'
 import css from './rock-bot-manager.module.css'
 

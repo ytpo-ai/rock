@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ConnectorIdentity } from '@rock/rock-onboarding/types'
+import type { ConnectorIdentity } from '@ytpo-ai/rock-onboarding/types'
 import css from './rock-onboarding.module.css'
 
 const DEFAULT_BASE_URL = 'http://localhost:3100'

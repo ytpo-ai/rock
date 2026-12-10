@@ -14,7 +14,7 @@ import type { TagTone } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
   BotDebugState, BotDefinition, BotDeployState, BotDeploymentRow, BotInput, BotLlm, BotReasoning, BotRow, BotSource,
   BotTestResult, LlmProxyChecklist, WireProtocol,
-} from '@rock/rock-bot-manager/types'
+} from '@ytpo-ai/rock-bot-manager/types'
 import { BindToolDialog } from './BindToolDialog.tsx'
 import { BotDetailDrawer } from './BotDetailDrawer.tsx'
 import { BotFormDrawer } from './BotFormDrawer.tsx'

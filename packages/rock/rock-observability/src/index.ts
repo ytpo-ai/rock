@@ -5,7 +5,7 @@
  * `rowOf()` over Typert to show which session ran how many rounds/steps and how
  * many output tokens it produced.
  *
- * @module @rock/rock-observability
+ * @module @ytpo-ai/rock-observability
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'

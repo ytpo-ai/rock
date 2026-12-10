@@ -1,8 +1,7 @@
 {
-  "name": "@rock/cloud-llm-adapter",
+  "name": "@ytpo-ai/rock-cloud-llm-adapter",
   "description": "Rock ConnectorClient LLM adapter: routes the harness LLM seam to the Seagull cloud LLM Proxy over an OpenAI-compatible /v1/chat/completions endpoint",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -29,10 +28,13 @@
   "dependencies": {
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
-    "@rock/rock-log-store": "workspace:*"
+    "@ytpo-ai/rock-log-store": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-llm": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

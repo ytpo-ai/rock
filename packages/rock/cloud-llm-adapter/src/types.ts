@@ -3,7 +3,7 @@
  * Rock agent through the `@deepseek-ai/dsh-llm` seam, with its resolved route
  * and provider-reported token usage.
  *
- * @module @rock/cloud-llm-adapter/types
+ * @module @ytpo-ai/rock-cloud-llm-adapter/types
  */
 
 /** Token counters one adapter request reported, mirroring the harness `TokenUsage`. */

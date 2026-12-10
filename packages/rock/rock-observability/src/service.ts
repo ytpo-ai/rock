@@ -5,7 +5,7 @@
  * message` usage for output tokens) so the dashboard figures agree with the
  * whole-log view the Client already renders.
  *
- * @module @rock/rock-observability/service
+ * @module @ytpo-ai/rock-observability/service
  */
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ObservabilityRow, ObservabilityState } from './types.ts'

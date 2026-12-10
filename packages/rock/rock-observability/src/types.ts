@@ -3,7 +3,7 @@
  * workbench dashboard. The row folds whole-log figures from the harness
  * `session/event` feed (steps, turns, and provider-reported output tokens).
  *
- * @module @rock/rock-observability/types
+ * @module @ytpo-ai/rock-observability/types
  */
 
 /** One aggregated local session row for the dashboard. */
@@ -26,7 +26,7 @@ export interface ObservabilityState {
   lastTurn: number | null
 }
 
-/** One relay forward log row (structurally matches `@rock/rock-llm-relay` `RelayForwardLog`). */
+/** One relay forward log row (structurally matches `@ytpo-ai/rock-llm-relay` `RelayForwardLog`). */
 export interface RelayForwardLog {
   /** ISO-8601 timestamp of forward completion. */
   timestamp: string
@@ -66,7 +66,7 @@ export interface BotOption {
   name: string
 }
 
-/** Token counters one adapter request reported (structurally matches `@rock/cloud-llm-adapter`). */
+/** Token counters one adapter request reported (structurally matches `@ytpo-ai/rock-cloud-llm-adapter`). */
 export interface AdapterRequestTokens {
   input: number
   output: number
@@ -76,7 +76,7 @@ export interface AdapterRequestTokens {
   total?: number
 }
 
-/** One recorded adapter request (structurally matches `@rock/cloud-llm-adapter` `LlmRequestLog`). */
+/** One recorded adapter request (structurally matches `@ytpo-ai/rock-cloud-llm-adapter` `LlmRequestLog`). */
 export interface AdapterRequestLog {
   /** ISO-8601 timestamp of request completion. */
   timestamp: string

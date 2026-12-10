@@ -3,7 +3,7 @@
  * command (`ENOENT`) means "not installed"; any other error means the command
  * resolved but did not report a version.
  *
- * @module @rock/rock-tool-inventory/probe
+ * @module @ytpo-ai/rock-tool-inventory/probe
  */
 import type { ToolStatus } from './types.ts'
 

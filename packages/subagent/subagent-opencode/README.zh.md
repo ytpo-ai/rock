@@ -3,7 +3,7 @@ description: "OpenCode v2 子代理后端：面向选择委派 provider、配置
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-subagent-opencode
+# @ytpo-ai/rock-subagent-opencode
 
 [English](README.md) | 中文
 
@@ -42,7 +42,7 @@ kind: "package-reference"
 
 ```yaml
 - id: subagent-opencode
-  name: '@deepseek-ai/dsh-subagent-opencode'
+  name: '@ytpo-ai/rock-subagent-opencode'
   config:
     providerName: opencode
 - id: tool-subagent

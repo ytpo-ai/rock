@@ -5,12 +5,12 @@
  *
  * ```yaml
  * - id: rock-onboarding
- *   name: '@rock/rock-onboarding'
+ *   name: '@ytpo-ai/rock-onboarding'
  *   config:
  *     keyPath: ../.rock/connector-key.json
  * ```
  *
- * @module @rock/rock-onboarding
+ * @module @ytpo-ai/rock-onboarding
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'

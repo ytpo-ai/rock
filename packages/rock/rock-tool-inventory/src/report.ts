@@ -3,7 +3,7 @@
  * Seagull ConnectorGateway with the connector key bearer, best-effort (the
  * caller catches). Mirrors the `rock-heartbeat` transport shape.
  *
- * @module @rock/rock-tool-inventory/report
+ * @module @ytpo-ai/rock-tool-inventory/report
  */
 import type { ToolServiceStatus } from './types.ts'
 

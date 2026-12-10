@@ -5,7 +5,7 @@ import {
   IconRefreshOutlineRegular, IconTrashOutlineRegular, IconUploadOutlineRegular,
   Modal, SegmentedTabs, StateDot, Tag, type TagTone,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { BotDebugState, BotDeploymentRow, BotRow, BotSource, LlmProxyChecklist } from '@rock/rock-bot-manager/types'
+import type { BotDebugState, BotDeploymentRow, BotRow, BotSource, LlmProxyChecklist } from '@ytpo-ai/rock-bot-manager/types'
 import { bindLockedReason, boundToolType, currentModelId, detailActions, modelChanged, supportsTools, type BotDeployStatus } from './bot-card-state.ts'
 import { LlmProxyFields } from './LlmProxyFields.tsx'
 import type { RockBotManagerKey } from './locales.ts'

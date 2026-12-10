@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ConnectorIdentity, ConnectorKeyView } from '@rock/rock-onboarding/types'
+import type { ConnectorIdentity, ConnectorKeyView } from '@ytpo-ai/rock-onboarding/types'
 import css from './rock-onboarding.module.css'
 
 const DEFAULT_BASE_URL = 'http://localhost:3100'

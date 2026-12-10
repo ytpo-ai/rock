@@ -5,7 +5,7 @@
  *
  * ```yaml
  * - id: gateway-reporter
- *   name: '@rock/gateway-reporter'
+ *   name: '@ytpo-ai/rock-gateway-reporter'
  *   config:
  *     gatewayUrl: http://127.0.0.1:3000/v1/connectors/report
  *     connectorClientId: rock-employee-a
@@ -13,7 +13,7 @@
  *     bufferPath: ../.rock/events.jsonl
  * ```
  *
- * @module @rock/gateway-reporter
+ * @module @ytpo-ai/rock-gateway-reporter
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'

@@ -1,8 +1,7 @@
 {
-  "name": "@rock/rock-console",
+  "name": "@ytpo-ai/rock-console",
   "description": "Rock workbench console shell: browser half selects the default landing panel for the Rock web surface (no chat surface)",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -51,5 +50,8 @@
     "@deepseek-ai/dsh-client-ui-sidebar": "workspace:*",
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "react": "^18.2.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

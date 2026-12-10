@@ -1,4 +1,4 @@
-# @rock/rock-observability
+# @ytpo-ai/rock-observability
 
 Rock 本地可观测插件：把 Harness 的 `session/event` 流折成**每 session 的轮数 / 步数 / 输出 token**，并把两个日志源（relay 转发、LLM adapter 请求）以 Remote 分页暴露给工作台的「日志」面板。会话口径与 DSH 现成的 `sessionStats` projection 一致（`step/end` 计步、`assistant/message` 的 `usage.outputTokens` 计输出 token）。
 
@@ -8,7 +8,7 @@ Rock 本地可观测插件：把 Harness 的 `session/event` 流折成**每 sess
 
 ```yaml
 - id: rock-observability
-  name: '@rock/rock-observability'
+  name: '@ytpo-ai/rock-observability'
 ```
 
 ## 服务

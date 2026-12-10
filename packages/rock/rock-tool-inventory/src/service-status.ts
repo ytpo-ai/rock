@@ -4,7 +4,7 @@
  * `running`/`lastCheckedAt` rows to a callback, mirroring the best-effort
  * interval pattern of `rock-heartbeat` (unref + dispose cleanup + never throw).
  *
- * @module @rock/rock-tool-inventory/service-status
+ * @module @ytpo-ai/rock-tool-inventory/service-status
  */
 import type { ToolConnectionConfig, ToolDescriptor, ToolServiceStatus } from './types.ts'
 import { probeServiceLiveness } from './service-probe.ts'

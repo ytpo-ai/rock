@@ -5,7 +5,7 @@
  * touches. Pure functions so the controller stays thin and the logic is
  * unit-testable without a live LLM.
  *
- * @module @rock/rock-tool-inventory/detect
+ * @module @ytpo-ai/rock-tool-inventory/detect
  */
 import type { DebugResult, ToolClientType, ToolConnectionConfig, ToolConnectionPatch, ToolDescriptor, ToolStatus } from './types.ts'
 

@@ -140,11 +140,11 @@
         env:
           DEEPSEEK_API_KEY: !!js "process.env.DEEPSEEK_API_KEY || ''"
     - id: subagent-opencode
-      name: '@deepseek-ai/dsh-subagent-opencode'
+      name: '@ytpo-ai/rock-subagent-opencode'
       config:
         providerName: opencode
     - id: subagent-dsh-remote
-      name: '@deepseek-ai/dsh-subagent-dsh-remote'
+      name: '@ytpo-ai/rock-subagent-dsh-remote'
       config:
         providerName: dsh-remote
         baseUrl: !!js "process.env.ROCK_DSH_REMOTE_URL || 'http://127.0.0.1:3080'"
@@ -155,7 +155,7 @@
     # Seagull LLM Proxy resolves the agent from the URL + connector key, so
     # skill injection targets the right bot (no shared agent API key).
     - id: llm-cloud
-      name: '@rock/cloud-llm-adapter'
+      name: '@ytpo-ai/rock-cloud-llm-adapter'
       config:
         providers:
           seagull-cloud:
@@ -168,7 +168,7 @@
     # External tools (Codex) point base_url at http://127.0.0.1:4090/v1/bots/{agentBotId};
     # the relay injects the connector key (from rock-onboarding) and forwards to the cloud Proxy.
     - id: llm-relay
-      name: '@rock/rock-llm-relay'
+      name: '@ytpo-ai/rock-llm-relay'
       config:
         port: 4090
         cloudBaseUrl: !!js "process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100'"
@@ -176,13 +176,13 @@
 
     # ── rock-onboarding: first-run connector-key entry (REQ-013) ──
     - id: rock-onboarding
-      name: '@rock/rock-onboarding'
+      name: '@ytpo-ai/rock-onboarding'
 
     # ── plugin② seagull-identity: seat-claim sync + tool binding ──
     # Always mounted; syncs claims using the connector-key identity from
     # rock-onboarding (falls back to the env config below when no key yet).
     - id: seagull-identity
-      name: '@rock/seagull-identity'
+      name: '@ytpo-ai/rock-seagull-identity'
       config:
         gatewayUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/claims'"
         employeeId: !!js "process.env.SEAGULL_EMPLOYEE_ID || 'employee-a'"
@@ -194,7 +194,7 @@
     # Always mounted; without a gateway it buffers to ROCK_BUFFER_PATH so the
     # relayed events stay observable locally.
     - id: gateway-reporter
-      name: '@rock/gateway-reporter'
+      name: '@ytpo-ai/rock-gateway-reporter'
       config:
         gatewayUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/report'"
         connectorClientId: !!js "process.env.ROCK_CONNECTOR_CLIENT_ID || 'rock-employee-a'"
@@ -205,7 +205,7 @@
     # Always mounted; resolves the connector key from rock-onboarding, so it
     # stays silent until the employee pastes a key.
     - id: rock-heartbeat
-      name: '@rock/rock-heartbeat'
+      name: '@ytpo-ai/rock-heartbeat'
       config:
         heartbeatIntervalMs: !!js "Number(process.env.ROCK_HEARTBEAT_INTERVAL_MS || 30000)"
 
@@ -213,7 +213,7 @@
     # Always mounted: the local workbench owns its custom bots independent of
     # the Seagull seat-claim model.
     - id: rock-bot-manager
-      name: '@rock/rock-bot-manager'
+      name: '@ytpo-ai/rock-bot-manager'
       config:
         storePath: !!js "process.env.ROCK_BOT_STORE || '../.rock/bots.json'"
         tasksUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/gateway/tasks'"
@@ -223,7 +223,7 @@
     # Always mounted: syncs employee-visible projects and serves the project
     # management panel with per-workbench directory overrides.
     - id: rock-project-manager
-      name: '@rock/rock-project-manager'
+      name: '@ytpo-ai/rock-project-manager'
       config:
         projectsUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/gateway/projects'"
         employeeId: !!js "process.env.SEAGULL_EMPLOYEE_ID || 'employee-a'"
@@ -231,26 +231,26 @@
     # ── plugin⑥ rock-observability: local session turns/steps/tokens fold ──
     # Always mounted: the workbench dashboard reads ctx.rockObservability.
     - id: rock-observability
-      name: '@rock/rock-observability'
+      name: '@ytpo-ai/rock-observability'
 
     # ── rock-console: default landing panel (the console has no chat) ──
     - id: rock-console
-      name: '@rock/rock-console'
+      name: '@ytpo-ai/rock-console'
 
     # ── rock-tool-inventory: read-only installed-tool probes ──
     - id: rock-tool-inventory
-      name: '@rock/rock-tool-inventory'
+      name: '@ytpo-ai/rock-tool-inventory'
 
     # ── rock-workspace: local employee workspace root for the task archive ──
     - id: rock-workspace
-      name: '@rock/rock-workspace'
+      name: '@ytpo-ai/rock-workspace'
       config:
         workspacePath: !!js "process.env.ROCK_WORKSPACE_PATH || '../.rock/workspace.json'"
         defaultRoot: !!js "process.env.ROCK_WORKSPACE_ROOT || '~/Documents/SeagullWorkspace'"
 
     # ── rock-tasks: overview + task-management panels over the task queue ──
     - id: rock-tasks
-      name: '@rock/rock-tasks'
+      name: '@ytpo-ai/rock-tasks'
       config:
         tasksUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/gateway/tasks'"
         employeeId: !!js "process.env.SEAGULL_EMPLOYEE_ID || 'employee-a'"
@@ -285,7 +285,7 @@
             config:
               allowParallelInProgress: false
           - id: tool-skill-get
-            name: '@rock/rock-skill-get'
+            name: '@ytpo-ai/rock-skill-get'
 
 # ── thin-relay presets: the Rock agent delegates, it does not think ──
 # One preset per execution backend; the delegation tool is scoped to the preset

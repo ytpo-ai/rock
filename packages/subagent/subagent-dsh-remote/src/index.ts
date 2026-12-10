@@ -5,7 +5,7 @@
  * polls `session/wait` until the turn reaches a stopping state. The provider
  * never spawns or stops the Host.
  *
- * @module @deepseek-ai/dsh-subagent-dsh-remote
+ * @module @ytpo-ai/rock-subagent-dsh-remote
  */
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -45,7 +45,7 @@ const TOOL_TYPE = 'dsh'
 
 /**
  * Derive the per-bot relay provider id from a Seagull agent-bot id. This must
- * match the deploy flow's `rock-{agentBotId}` convention (`@rock/rock-bot-manager`
+ * match the deploy flow's `rock-{agentBotId}` convention (`@ytpo-ai/rock-bot-manager`
  * `providerIdFor`): the deploy flow registers a DSH provider with this exact id.
  * @param agentBotId - the Seagull agent-bot id (parent `agentOptions.agentId`).
  * @returns the DSH provider id the deploy flow registered for that bot.

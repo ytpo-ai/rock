@@ -1,8 +1,7 @@
 {
-  "name": "@rock/rock-observability",
+  "name": "@ytpo-ai/rock-observability",
   "description": "Rock local observability: folds the harness session/event feed into per-session turns/steps/output-token aggregates, with a console data-status panel",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -78,5 +77,8 @@
     "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

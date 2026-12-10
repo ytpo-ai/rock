@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { Button, Input, Modal, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { DebugResult, DebugState, DetectState, ToolClientType, ToolConnectionConfig, ToolDescriptor, ToolServiceStatus, ToolStatus } from '@rock/rock-tool-inventory/types'
+import type { DebugResult, DebugState, DetectState, ToolClientType, ToolConnectionConfig, ToolDescriptor, ToolServiceStatus, ToolStatus } from '@ytpo-ai/rock-tool-inventory/types'
 import css from './rock-tool-inventory.module.css'
 
 /** Poll interval while a detection run is in flight. */

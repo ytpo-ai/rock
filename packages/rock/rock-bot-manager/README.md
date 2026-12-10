@@ -1,4 +1,4 @@
-# @rock/rock-bot-manager
+# @ytpo-ai/rock-bot-manager
 
 Rock 本地 bot 管理器：在员工工作台上持久化并服务**本地自定义 agent bot**（`BotDefinition`）。bot 管理 UI 与 `seagull-identity` 都通过 `ctx.rockBots` 读写；变更落到 JSON 文件，重启不丢。
 
@@ -15,7 +15,7 @@ Rock 本地 bot 管理器：在员工工作台上持久化并服务**本地自�
 
 ```yaml
 - id: rock-bot-manager
-  name: '@rock/rock-bot-manager'
+  name: '@ytpo-ai/rock-bot-manager'
   config:
     storePath: .rock/bots.json
 ```

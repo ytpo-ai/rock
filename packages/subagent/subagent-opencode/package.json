@@ -1,7 +1,7 @@
 {
-  "name": "@deepseek-ai/dsh-subagent-opencode",
+  "name": "@ytpo-ai/rock-subagent-opencode",
   "description": "One-shot OpenCode v2 subagent provider over the local server's HTTP REST API",
-  "version": "0.2.2-rc.3",
+  "version": "0.1.0",
   "publishConfig": {
     "access": "public"
   },

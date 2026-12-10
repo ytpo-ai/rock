@@ -1,8 +1,7 @@
 {
-  "name": "@rock/rock-llm-relay",
+  "name": "@ytpo-ai/rock-llm-relay",
   "description": "Rock ConnectorClient LLM relay: OpenAI-compatible loopback endpoint that forwards external-tool LLM calls to the Seagull cloud LLM Proxy with provenance injection (D-034)",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -27,9 +26,12 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "workspace:~",
-    "@rock/rock-log-store": "workspace:*"
+    "@ytpo-ai/rock-log-store": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

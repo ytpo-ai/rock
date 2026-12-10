@@ -4,7 +4,7 @@
  * forward log and the adapter request log read through the same state so their
  * tables behave identically.
  *
- * @module @rock/rock-observability/client/paged-logs
+ * @module @ytpo-ai/rock-observability/client/paged-logs
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'

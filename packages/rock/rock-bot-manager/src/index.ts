@@ -7,12 +7,12 @@
  *
  * ```yaml
  * - id: rock-bot-manager
- *   name: '@rock/rock-bot-manager'
+ *   name: '@ytpo-ai/rock-bot-manager'
  *   config:
  *     storePath: ../.rock/bots.json
  * ```
  *
- * @module @rock/rock-bot-manager
+ * @module @ytpo-ai/rock-bot-manager
  */
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
@@ -25,7 +25,7 @@ import { createUserMessage, type ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { SubagentRunEndInfo, SubagentRunInfo } from '@deepseek-ai/dsh-subagent'
 // Type-only: brings the `rock-tool-inventory/detected` event declaration into scope.
-import type {} from '@rock/rock-tool-inventory'
+import type {} from '@ytpo-ai/rock-tool-inventory'
 import { deploySkillsPromptSection, resolveDeploySkills } from './deploy-skills.ts'
 import {
   cleanupStagedDeploySkills,

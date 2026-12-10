@@ -7,7 +7,7 @@
  * Buffer I/O is synchronous so the file always mirrors the queue at every
  * commit point; the buffer is small and written on the local workbench.
  *
- * @module @rock/gateway-reporter/reporter
+ * @module @ytpo-ai/rock-gateway-reporter/reporter
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'

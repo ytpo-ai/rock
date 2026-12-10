@@ -2,7 +2,7 @@
  * Rock project management vocabulary: employee-visible Seagull projects and
  * their per-workbench working-directory overrides.
  *
- * @module @rock/rock-project-manager/types
+ * @module @ytpo-ai/rock-project-manager/types
  */
 
 /** One employee-visible project row for the management panel. */

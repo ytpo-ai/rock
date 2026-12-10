@@ -4,7 +4,7 @@
  * reads the active file plus its rotated fragments once into a newest-first
  * cache. Disk IO is best-effort: a failed write or read never breaks the caller.
  *
- * @module @rock/rock-log-store
+ * @module @ytpo-ai/rock-log-store
  */
 import { appendFile, mkdir, readFile, readdir, rename, unlink } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'

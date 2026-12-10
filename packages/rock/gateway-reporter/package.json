@@ -1,8 +1,7 @@
 {
-  "name": "@rock/gateway-reporter",
+  "name": "@ytpo-ai/rock-gateway-reporter",
   "description": "Rock ConnectorClient outbound reporter: forwards harness session events to the Seagull ConnectorGateway in batches, with offline JSONL buffering and replay",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -32,5 +31,8 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-session": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

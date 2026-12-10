@@ -3,7 +3,7 @@ description: "The OpenCode v2 subagent backend for users and maintainers choosin
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-subagent-opencode
+# @ytpo-ai/rock-subagent-opencode
 
 English | [中文](README.zh.md)
 
@@ -42,7 +42,7 @@ Discovery reads the OpenCode service file (`~/.local/state/opencode/service.json
 
 ```yaml
 - id: subagent-opencode
-  name: '@deepseek-ai/dsh-subagent-opencode'
+  name: '@ytpo-ai/rock-subagent-opencode'
   config:
     providerName: opencode
 - id: tool-subagent

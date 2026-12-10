@@ -3,7 +3,7 @@
  * This module carries types only; all runtime parsing and validation lives in
  * {@link ./client.ts}.
  *
- * @module @deepseek-ai/dsh-subagent-opencode/types
+ * @module @ytpo-ai/rock-subagent-opencode/types
  */
 
 /** The local OpenCode server record read from the discovery file. */

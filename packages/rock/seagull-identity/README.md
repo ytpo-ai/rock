@@ -1,4 +1,4 @@
-# @rock/seagull-identity
+# @ytpo-ai/rock-seagull-identity
 
 Rock ConnectorClient 的身份插件：同步 Seagull 云端认领关系（`SeatClaim`：agent bot ↔ 员工，D-033）到本地，合并**本地自定义 bot**（`BotDefinition`，来自 `rock-bot-manager`），解析工具绑定，并渲染 `dsh-agent-loop` 的 agent 条目（每个 bot 一条，per-bot `provider/model`）。
 
@@ -8,7 +8,7 @@ Rock ConnectorClient 的身份插件：同步 Seagull 云端认领关系（`Seat
 
 ```yaml
 - id: seagull-identity
-  name: '@rock/seagull-identity'
+  name: '@ytpo-ai/rock-seagull-identity'
   config:
     gatewayUrl: http://127.0.0.1:3000/v1/connectors/clients/claims
     employeeId: employee-a

@@ -1,4 +1,4 @@
-# @deepseek-ai/dsh-rock-app
+# @ytpo-ai/rock-app
 
 Rock（ConnectorClient）的 profile bundle：在 dsh web 面之上挂载 codex + DSH 委派层、三个 Rock 插件，以及 per-tool thin-relay 的 `rock-codex` / `rock-dsh` agent preset。
 
@@ -8,9 +8,9 @@ Rock（ConnectorClient）的 profile bundle：在 dsh web 面之上挂载 codex 
 |---|---|---|
 | Host | `@deepseek-ai/dsh-subagent-codex` | 注册 `codex` subagent provider |
 | Host | `@deepseek-ai/dsh-subagent-dsh-sdk` | 注册 `dsh` subagent provider（spawn 嵌套 DSH 子进程） |
-| Host | `@rock/cloud-llm-adapter` | LLM 路由到 Seagull 云端 LLM Proxy（需 `SEAGULL_AGENT_API_KEY`） |
-| Host | `@rock/seagull-identity` | 认领关系同步 + 工具绑定（需 `SEAGULL_EMPLOYEE_ID`） |
-| Host | `@rock/gateway-reporter` | session 事件出站上报 + 本地 JSONL 缓冲 |
+| Host | `@ytpo-ai/rock-cloud-llm-adapter` | LLM 路由到 Seagull 云端 LLM Proxy（需 `SEAGULL_AGENT_API_KEY`） |
+| Host | `@ytpo-ai/rock-seagull-identity` | 认领关系同步 + 工具绑定（需 `SEAGULL_EMPLOYEE_ID`） |
+| Host | `@ytpo-ai/rock-gateway-reporter` | session 事件出站上报 + 本地 JSONL 缓冲 |
 | Preset | `rock-codex`（persona + tool-subagent codex） | 绑定 codex 的 bot 委派 |
 | Preset | `rock-dsh`（persona + tool-subagent dsh） | 绑定 dsh 的 bot 委派 |
 
@@ -45,5 +45,5 @@ standalone 下可直接启动：`cloud-llm-adapter` 与 `seagull-identity` 在�
 ## Known Limitations and Deferred Work
 
 - `cloud-llm-adapter` 与 `seagull-identity` 是云端链路，standalone 下不激活；完整云端闭环（`ConnectorGateway` 端点 + 前端查看页）见 `docs/technical/ROCK_CONNECTOR_CLIENT_DSH_EXTENSION.MD`。
-- `@rock/rock-llm-relay`（D-034）是独立的内网 LLM 转发端点，不在本 bundle 内挂载，实现中。
+- `@ytpo-ai/rock-llm-relay`（D-034）是独立的内网 LLM 转发端点，不在本 bundle 内挂载，实现中。
 - gateway-reporter 上报契约仍为透传 DSH 内部 session 事件类型，到 M3 四类的映射为后续细化。

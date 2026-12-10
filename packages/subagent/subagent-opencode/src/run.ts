@@ -5,7 +5,7 @@
  * contract. Disposal interrupts the active run only; the OpenCode server and
  * its session persist.
  *
- * @module @deepseek-ai/dsh-subagent-opencode/run
+ * @module @ytpo-ai/rock-subagent-opencode/run
  */
 
 import { randomUUID } from 'node:crypto'

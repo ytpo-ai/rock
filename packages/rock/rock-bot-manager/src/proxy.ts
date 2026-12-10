@@ -3,7 +3,7 @@
  * the provider id, relay base URL, protocol, model id, and local key from the
  * relay facts. Kept synchronous and free of the controller so it stays unit-testable.
  *
- * @module @rock/rock-bot-manager/proxy
+ * @module @ytpo-ai/rock-bot-manager/proxy
  */
 import type { LlmProxyChecklist, WireProtocol } from './types.ts'
 

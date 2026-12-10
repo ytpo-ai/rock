@@ -5,12 +5,12 @@
  *
  * ```yaml
  * - id: rock-heartbeat
- *   name: '@rock/rock-heartbeat'
+ *   name: '@ytpo-ai/rock-heartbeat'
  *   config:
  *     heartbeatIntervalMs: 30000
  * ```
  *
- * @module @rock/rock-heartbeat
+ * @module @ytpo-ai/rock-heartbeat
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'

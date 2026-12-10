@@ -5,13 +5,13 @@
  *
  * ```yaml
  * - id: rock-workspace
- *   name: '@rock/rock-workspace'
+ *   name: '@ytpo-ai/rock-workspace'
  *   config:
  *     workspacePath: ../.rock/workspace.json
  *     defaultRoot: ~/Documents/SeagullWorkspace
  * ```
  *
- * @module @rock/rock-workspace
+ * @module @ytpo-ai/rock-workspace
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'

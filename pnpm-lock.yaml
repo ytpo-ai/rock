@@ -450,9 +450,6 @@ importers:
       '@deepseek-ai/dsh-pwsh-sandbox':
         specifier: workspace:*
         version: link:../../packages/shell/pwsh-sandbox
-      '@deepseek-ai/dsh-rock-app':
-        specifier: workspace:*
-        version: link:../../packages/bundle/rock-app
       '@deepseek-ai/dsh-schedule':
         specifier: workspace:*
         version: link:../../packages/schedule/schedule
@@ -564,6 +561,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../vendor/schemastery
         version: link:../../vendor/schemastery
+      '@ytpo-ai/rock-app':
+        specifier: workspace:*
+        version: link:../../packages/bundle/rock-app
       commander:
         specifier: ^15.0.0
         version: 15.0.0
@@ -2867,48 +2867,54 @@ importers:
       '@deepseek-ai/dsh-tool-todo':
         specifier: workspace:*
         version: link:../../todo/tool-todo
-      '@rock/cloud-llm-adapter':
-        specifier: workspace:*
-        version: link:../../rock/cloud-llm-adapter
-      '@rock/gateway-reporter':
-        specifier: workspace:*
-        version: link:../../rock/gateway-reporter
-      '@rock/rock-bot-manager':
+      '@ytpo-ai/rock-bot-manager':
         specifier: workspace:*
         version: link:../../rock/rock-bot-manager
-      '@rock/rock-console':
+      '@ytpo-ai/rock-cloud-llm-adapter':
+        specifier: workspace:*
+        version: link:../../rock/cloud-llm-adapter
+      '@ytpo-ai/rock-console':
         specifier: workspace:*
         version: link:../../rock/rock-console
-      '@rock/rock-heartbeat':
+      '@ytpo-ai/rock-gateway-reporter':
+        specifier: workspace:*
+        version: link:../../rock/gateway-reporter
+      '@ytpo-ai/rock-heartbeat':
         specifier: workspace:*
         version: link:../../rock/rock-heartbeat
-      '@rock/rock-llm-relay':
+      '@ytpo-ai/rock-llm-relay':
         specifier: workspace:*
         version: link:../../rock/rock-llm-relay
-      '@rock/rock-observability':
+      '@ytpo-ai/rock-observability':
         specifier: workspace:*
         version: link:../../rock/rock-observability
-      '@rock/rock-onboarding':
+      '@ytpo-ai/rock-onboarding':
         specifier: workspace:*
         version: link:../../rock/rock-onboarding
-      '@rock/rock-project-manager':
+      '@ytpo-ai/rock-project-manager':
         specifier: workspace:*
         version: link:../../rock/rock-project-manager
-      '@rock/rock-skill-get':
-        specifier: workspace:*
-        version: link:../../rock/rock-skill-get
-      '@rock/rock-tasks':
-        specifier: workspace:*
-        version: link:../../rock/rock-tasks
-      '@rock/rock-tool-inventory':
-        specifier: workspace:*
-        version: link:../../rock/rock-tool-inventory
-      '@rock/rock-workspace':
-        specifier: workspace:*
-        version: link:../../rock/rock-workspace
-      '@rock/seagull-identity':
+      '@ytpo-ai/rock-seagull-identity':
         specifier: workspace:*
         version: link:../../rock/seagull-identity
+      '@ytpo-ai/rock-skill-get':
+        specifier: workspace:*
+        version: link:../../rock/rock-skill-get
+      '@ytpo-ai/rock-subagent-dsh-remote':
+        specifier: workspace:*
+        version: link:../../subagent/subagent-dsh-remote
+      '@ytpo-ai/rock-subagent-opencode':
+        specifier: workspace:*
+        version: link:../../subagent/subagent-opencode
+      '@ytpo-ai/rock-tasks':
+        specifier: workspace:*
+        version: link:../../rock/rock-tasks
+      '@ytpo-ai/rock-tool-inventory':
+        specifier: workspace:*
+        version: link:../../rock/rock-tool-inventory
+      '@ytpo-ai/rock-workspace':
+        specifier: workspace:*
+        version: link:../../rock/rock-workspace
     devDependencies:
       '@deepseek-ai/cordis-plugin-include':
         specifier: workspace:~
@@ -15352,7 +15358,7 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
-      '@rock/rock-log-store':
+      '@ytpo-ai/rock-log-store':
         specifier: workspace:*
         version: link:../rock-log-store
     devDependencies:
@@ -15424,7 +15430,7 @@ importers:
       '@deepseek-ai/dsh-subagent':
         specifier: workspace:*
         version: link:../../subagent/subagent
-      '@rock/rock-tool-inventory':
+      '@ytpo-ai/rock-tool-inventory':
         specifier: workspace:*
         version: link:../rock-tool-inventory
       react:
@@ -15433,6 +15439,18 @@ importers:
       react-dom:
         specifier: ^18.2.0
         version: 18.3.1(react@18.3.1)
+
+  packages/rock/rock-cli:
+    dependencies:
+      '@deepseek-ai/dsh':
+        specifier: workspace:*
+        version: link:../../../apps/cli
+      '@ytpo-ai/rock-app':
+        specifier: workspace:*
+        version: link:../../bundle/rock-app
+      pnpm:
+        specifier: 11.28.5
+        version: 11.28.5
 
   packages/rock/rock-console:
     devDependencies:
@@ -15470,7 +15488,7 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
-      '@rock/rock-log-store':
+      '@ytpo-ai/rock-log-store':
         specifier: workspace:*
         version: link:../rock-log-store
     devDependencies:
@@ -15621,7 +15639,7 @@ importers:
       '@deepseek-ai/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
-      '@rock/rock-bot-manager':
+      '@ytpo-ai/rock-bot-manager':
         specifier: workspace:*
         version: link:../rock-bot-manager
     devDependencies:
@@ -15739,7 +15757,7 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: workspace:*
         version: link:../../core/agent
-      '@rock/rock-bot-manager':
+      '@ytpo-ai/rock-bot-manager':
         specifier: workspace:*
         version: link:../rock-bot-manager
 

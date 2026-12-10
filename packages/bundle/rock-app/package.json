@@ -1,8 +1,7 @@
 {
-  "name": "@deepseek-ai/dsh-rock-app",
+  "name": "@ytpo-ai/rock-app",
   "description": "Rock (ConnectorClient) profile bundle: the codex delegation layer plus the Rock plugins (cloud-llm-adapter, seagull-identity, gateway-reporter, rock-bot-manager, rock-observability) and the thin-relay agent preset over the dsh web surface",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -38,25 +37,30 @@
     "@deepseek-ai/dsh-tool-todo": "workspace:*",
     "@deepseek-ai/dsh-tool-bash": "workspace:*",
     "@deepseek-ai/dsh-tool-ask-user": "workspace:*",
-    "@rock/cloud-llm-adapter": "workspace:*",
-    "@rock/gateway-reporter": "workspace:*",
-    "@rock/rock-bot-manager": "workspace:*",
-    "@rock/rock-console": "workspace:*",
-    "@rock/rock-heartbeat": "workspace:*",
-    "@rock/rock-llm-relay": "workspace:*",
-    "@rock/rock-observability": "workspace:*",
-    "@rock/rock-onboarding": "workspace:*",
-    "@rock/rock-project-manager": "workspace:*",
-    "@rock/rock-skill-get": "workspace:*",
-    "@rock/rock-tasks": "workspace:*",
-    "@rock/rock-tool-inventory": "workspace:*",
-    "@rock/rock-workspace": "workspace:*",
-    "@rock/seagull-identity": "workspace:*"
+    "@ytpo-ai/rock-cloud-llm-adapter": "workspace:*",
+    "@ytpo-ai/rock-gateway-reporter": "workspace:*",
+    "@ytpo-ai/rock-bot-manager": "workspace:*",
+    "@ytpo-ai/rock-console": "workspace:*",
+    "@ytpo-ai/rock-heartbeat": "workspace:*",
+    "@ytpo-ai/rock-llm-relay": "workspace:*",
+    "@ytpo-ai/rock-observability": "workspace:*",
+    "@ytpo-ai/rock-onboarding": "workspace:*",
+    "@ytpo-ai/rock-project-manager": "workspace:*",
+    "@ytpo-ai/rock-skill-get": "workspace:*",
+    "@ytpo-ai/rock-tasks": "workspace:*",
+    "@ytpo-ai/rock-tool-inventory": "workspace:*",
+    "@ytpo-ai/rock-workspace": "workspace:*",
+    "@ytpo-ai/rock-seagull-identity": "workspace:*",
+    "@ytpo-ai/rock-subagent-opencode": "workspace:*",
+    "@ytpo-ai/rock-subagent-dsh-remote": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"
   },
   "devDependencies": {
     "@deepseek-ai/cordis-plugin-include": "workspace:~"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -1,4 +1,4 @@
-# @rock/gateway-reporter
+# @ytpo-ai/rock-gateway-reporter
 
 Rock ConnectorClient 的出站上报插件：订阅 Harness 的 `session/event` 事件流，给每条事件打上 Rock 溯源字段，批量 POST 到 Seagull 云端 ConnectorGateway，并用 JSONL 文件做离线缓冲 + 重启补传。
 
@@ -8,7 +8,7 @@ Rock ConnectorClient 的出站上报插件：订阅 Harness 的 `session/event` 
 
 ```yaml
 - id: gateway-reporter
-  name: '@rock/gateway-reporter'
+  name: '@ytpo-ai/rock-gateway-reporter'
   config:
     gatewayUrl: http://127.0.0.1:3000/v1/connectors/report
     connectorClientId: rock-employee-a

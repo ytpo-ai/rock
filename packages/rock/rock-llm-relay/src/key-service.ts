@@ -4,7 +4,7 @@
  * external tools against the Rock relay only; the cloud-facing connector key
  * (from `rock-onboarding`) is a separate credential.
  *
- * @module @rock/rock-llm-relay/key-service
+ * @module @ytpo-ai/rock-llm-relay/key-service
  */
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
