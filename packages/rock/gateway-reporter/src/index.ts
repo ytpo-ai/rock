@@ -61,7 +61,7 @@ export interface ReportIdentity {
 }
 
 /** Map one harness session event into an outbound Rock report envelope. */
-function toReportEvent(session: Session, event: SessionEvent, identity: ReportIdentity): RockReportEvent {
+export function toReportEvent(session: Session, event: SessionEvent, identity: ReportIdentity, agentBotId?: string): RockReportEvent {
   const mapped = mapToM3(event)
   return {
     eventId: `${String(session.id)}:${String(event.seq)}`,
@@ -69,10 +69,28 @@ function toReportEvent(session: Session, event: SessionEvent, identity: ReportId
     type: mapped.type,
     timestamp: new Date(event.time).toISOString(),
     payload: mapped.payload,
+    ...agentBotId === undefined || agentBotId === '' ? {} : { agentBotId },
     ...identity.employeeId === undefined ? {} : { employeeId: identity.employeeId },
     connectorClientId: identity.connectorClientId,
     relayed: true,
   }
+}
+
+/**
+ * Resolve the Seagull agent-bot id a session's live agent carries. Cloud-relayed
+ * delegator sessions stamp this id onto their `options.agentId`, so the reporter
+ * can attribute path① events to the right bot even when the DSH session id is
+ * unrelated to the bot id.
+ * @param agents - the live agent registry (optional so agentless reporting still works).
+ * @param sessionId - the DSH session id to look up.
+ * @returns the agent-bot id, or undefined when absent or empty.
+ */
+export function resolveAgentBotId(
+  agents: { get(id: string): { options: { agentId?: string } } | undefined } | undefined,
+  sessionId: string,
+): string | undefined {
+  const agentId = agents?.get(sessionId)?.options.agentId
+  return agentId === undefined || agentId === '' ? undefined : agentId
 }
 
 /** Default transport: POST the batch as `{ events: [...] }` to the gateway. */
@@ -90,6 +108,10 @@ export function apply(ctx: Context, config: Config): void {
   // The onboarding record is read lazily per event so completing onboarding
   // after mount does not strand events under a stale placeholder identity.
   const onboarding = ctx.get('rockOnboarding') as { getRecord(): { clientId: string; employeeId: string } | null } | undefined
+  // The live agent registry resolves a session to its agent-bot id, so path①
+  // (cloud-llm-adapter) events report the bot id even though the DSH session id
+  // is unrelated to it.
+  const agents = ctx.get('agents') as { get(id: string): { options: { agentId?: string } } | undefined } | undefined
 
   const reporter = new GatewayReporter({
     gatewayUrl: config.gatewayUrl,
@@ -103,7 +125,7 @@ export function apply(ctx: Context, config: Config): void {
 
   void reporter.replay().then(() => { reporter.start() })
   ctx.on('session/event', (session, event) => {
-    reporter.enqueue(toReportEvent(session, event, resolveIdentity(config, onboarding)))
+    reporter.enqueue(toReportEvent(session, event, resolveIdentity(config, onboarding), resolveAgentBotId(agents, String(session.id))))
   })
   ctx.effect(() => () => { reporter.stop() }, 'gateway-reporter.stop()')
 }

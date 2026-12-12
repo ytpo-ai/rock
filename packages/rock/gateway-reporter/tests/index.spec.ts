@@ -4,7 +4,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { resolveIdentity } from '../src/index.ts'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import { resolveAgentBotId, resolveIdentity, toReportEvent } from '../src/index.ts'
 
 describe('resolveIdentity', () => {
   it('uses the onboarding record when present', () => {
@@ -28,5 +29,39 @@ describe('resolveIdentity', () => {
     expect(resolveIdentity(config, onboarding)).toEqual({ connectorClientId: 'static-a', employeeId: 'static-emp' })
     record = { clientId: 'real-a', employeeId: 'real-emp' }
     expect(resolveIdentity(config, onboarding)).toEqual({ connectorClientId: 'real-a', employeeId: 'real-emp' })
+  })
+})
+
+describe('resolveAgentBotId', () => {
+  it('returns the live agent\'s options.agentId for the session', () => {
+    const agents = { get: (id: string) => id === 'sess-1' ? { options: { agentId: 'bot-42' } } : undefined }
+    expect(resolveAgentBotId(agents, 'sess-1')).toBe('bot-42')
+  })
+
+  it('returns undefined when the agent is missing or has no agentId', () => {
+    expect(resolveAgentBotId({ get: () => undefined }, 'sess-1')).toBeUndefined()
+    expect(resolveAgentBotId({ get: () => ({ options: {} }) }, 'sess-1')).toBeUndefined()
+    expect(resolveAgentBotId({ get: () => ({ options: { agentId: '' } }) }, 'sess-1')).toBeUndefined()
+    expect(resolveAgentBotId(undefined, 'sess-1')).toBeUndefined()
+  })
+})
+
+describe('toReportEvent', () => {
+  const session = { id: 'sess-1' } as unknown as Session
+  const event = { seq: 7, time: 1700000000000, type: 'assistant/message', data: { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: 'done' }], source: { kind: 'model' } }, stream: [] } } as unknown as SessionEvent
+  const identity = { connectorClientId: 'rock-a', employeeId: 'emp-a' }
+
+  it('stamps the resolved agentBotId onto the envelope for path① (cloud-llm-adapter)', () => {
+    const report = toReportEvent(session, event, identity, 'bot-42')
+    expect(report.agentBotId).toBe('bot-42')
+    expect(report.sessionId).toBe('sess-1')
+    expect(report.eventId).toBe('sess-1:7')
+    expect(report.type).toBe('assistant.message')
+    expect(report.relayed).toBe(true)
+  })
+
+  it('omits agentBotId when none was resolved', () => {
+    const report = toReportEvent(session, event, identity, undefined)
+    expect(report.agentBotId).toBeUndefined()
   })
 })

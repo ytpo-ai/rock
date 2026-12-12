@@ -19,6 +19,13 @@ export interface RockReportEvent {
   connectorClientId: string
   /** Always true: this event reached the gateway through Rock. */
   relayed: true
+  /**
+   * The Seagull agent-bot id the source session belongs to (resolved from the
+   * live agent's `options.agentId`). Present for cloud-relayed delegator
+   * sessions where the DSH session id is not the bot id; the cloud uses it for
+   * claim validation and session attribution instead of guessing the bot id.
+   */
+  agentBotId?: string
 }
 
 /** Resolved configuration for the reporter. */
