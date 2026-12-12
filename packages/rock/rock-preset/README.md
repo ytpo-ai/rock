@@ -1,4 +1,4 @@
-# @rock/rock-preset
+# @ytpo-ai/rock-preset
 
 Rock（ConnectorClient）的委派器化组合示例：把「clone DSH + 3 插件 + agent-loop 委派器化」串成一个 web profile。
 
@@ -6,9 +6,9 @@ Rock（ConnectorClient）的委派器化组合示例：把「clone DSH + 3 插�
 
 | 层 | 插件 | 作用 |
 |---|---|---|
-| Host | `@rock/cloud-llm-adapter` | LLM 路由到 Seagull 云端 LLM Proxy |
-| Host | `@rock/seagull-identity` | 同步认领关系 + 工具绑定 + 渲染 agent 条目 |
-| Host | `@rock/gateway-reporter` | session 事件出站上报 + 离线补传 |
+| Host | `@ytpo-ai/rock-cloud-llm-adapter` | LLM 路由到 Seagull 云端 LLM Proxy |
+| Host | `@ytpo-ai/rock-seagull-identity` | 同步认领关系 + 工具绑定 + 渲染 agent 条目 |
+| Host | `@ytpo-ai/rock-gateway-reporter` | session 事件出站上报 + 离线补传 |
 | Host | `@deepseek-ai/dsh-subagent` + `dsh-subagent-codex` | spawn Codex 的 subagent 底座 |
 | Host | `@deepseek-ai/dsh-agent-loop` | 调度骨架（委派器化） |
 | Preset | `@deepseek-ai/dsh-persona`（thin relay）+ `dsh-tool-subagent` | 每个 agent 唯一工具 = 委派工具 |

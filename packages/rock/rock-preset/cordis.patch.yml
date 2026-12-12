@@ -12,7 +12,7 @@
     - id: llm
       name: '@deepseek-ai/dsh-llm'
     - id: llm-cloud
-      name: '@rock/cloud-llm-adapter'
+      name: '@ytpo-ai/rock-cloud-llm-adapter'
       config:
         providerName: seagull-cloud
         baseUrl: ${SEAGULL_CLOUD_BASE_URL}
@@ -20,7 +20,7 @@
 
     # ── 认领同步 + 工具绑定（插件② seagull-identity） ──
     - id: seagull-identity
-      name: '@rock/seagull-identity'
+      name: '@ytpo-ai/rock-seagull-identity'
       config:
         gatewayUrl: ${SEAGULL_GATEWAY_URL}/v1/connectors/clients/claims
         employeeId: ${SEAGULL_EMPLOYEE_ID}
@@ -31,7 +31,7 @@
 
     # ── 出站上报（插件③ gateway-reporter） ──
     - id: gateway-reporter
-      name: '@rock/gateway-reporter'
+      name: '@ytpo-ai/rock-gateway-reporter'
       config:
         gatewayUrl: ${SEAGULL_GATEWAY_URL}/v1/connectors/report
         connectorClientId: ${ROCK_CONNECTOR_CLIENT_ID}
