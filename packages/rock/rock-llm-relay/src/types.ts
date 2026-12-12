@@ -75,7 +75,7 @@ export interface RelayForwardLog {
   pathSuffix: string
   /** Wire protocol inferred from the path suffix (`anthropic-messages` / `openai-responses` / `chat-completions`). */
   wireProtocol?: string
-  /** Rock/DSH delegator session id, from `x-rock-session-id` header (fallback: body `sessionId`). */
+  /** Rock/DSH session id: `x-rock-session-id` header, else a request fingerprint derived by the relay. */
   rockSessionId?: string
   /** The external tool's own session identifier, when it presents one. */
   toolSessionId?: string

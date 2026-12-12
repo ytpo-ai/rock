@@ -276,6 +276,89 @@ describe('RockLlmRelay', () => {
     expect(log.status).toBeUndefined()
     expect(log.error).toBe('upstream down')
   })
+
+  it('derives a stable session id from the first user message when the executor sends none', async () => {
+    const onForward = vi.fn()
+    const forward = vi.fn().mockResolvedValue(sseResponse())
+    const server = relay({ forward, onForward })
+    servers.push(server)
+    const port = await server.start()
+
+    await fetch(`http://127.0.0.1:${port}/v1/bots/agent-bot-C/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': 'sk-rock-test' },
+      body: JSON.stringify({ model: 'seagull-relay', messages: [{ role: 'user', content: 'build the thing' }] }),
+    })
+
+    const log = onForward.mock.calls[0]![0] as RelayForwardLog
+    expect(log.rockSessionId).toMatch(/^relay-[0-9a-f]{16}$/)
+
+    const [, init] = forward.mock.calls[0]! as [string, RequestInit]
+    expect((init.headers as Headers).get('x-rock-session-id')).toBe(log.rockSessionId)
+  })
+
+  it('reuses the derived session id for the same first user message', async () => {
+    const onForward = vi.fn()
+    const forward = vi.fn().mockResolvedValue(sseResponse())
+    const server = relay({ forward, onForward })
+    servers.push(server)
+    const port = await server.start()
+
+    const body = JSON.stringify({ model: 'seagull-relay', messages: [{ role: 'user', content: 'same task' }] })
+    for (const suffix of ['/messages', '/chat/completions']) {
+      await fetch(`http://127.0.0.1:${port}/v1/bots/agent-bot-C${suffix}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer sk-rock-test' },
+        body,
+      })
+    }
+
+    const ids = onForward.mock.calls.map(call => (call[0] as RelayForwardLog).rockSessionId)
+    expect(ids[0]).toMatch(/^relay-[0-9a-f]{16}$/)
+    expect(ids[1]).toBe(ids[0])
+  })
+
+  it('derives a different session id for a different first user message', async () => {
+    const onForward = vi.fn()
+    const forward = vi.fn().mockResolvedValue(sseResponse())
+    const server = relay({ forward, onForward })
+    servers.push(server)
+    const port = await server.start()
+
+    for (const text of ['task one', 'task two']) {
+      await fetch(`http://127.0.0.1:${port}/v1/bots/agent-bot-C/messages`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer sk-rock-test' },
+        body: JSON.stringify({ model: 'seagull-relay', messages: [{ role: 'user', content: text }] }),
+      })
+    }
+
+    const ids = onForward.mock.calls.map(call => (call[0] as RelayForwardLog).rockSessionId)
+    expect(ids[0]).not.toBe(ids[1])
+  })
+
+  it('keeps an inbound x-rock-session-id over the derived fingerprint id', async () => {
+    const onForward = vi.fn()
+    const forward = vi.fn().mockResolvedValue(sseResponse())
+    const server = relay({ forward, onForward })
+    servers.push(server)
+    const port = await server.start()
+
+    await fetch(`http://127.0.0.1:${port}/v1/bots/agent-bot-C/messages`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer sk-rock-test',
+        'x-rock-session-id': 'parent-session-1',
+      },
+      body: JSON.stringify({ model: 'seagull-relay', messages: [{ role: 'user', content: 'task' }] }),
+    })
+
+    const log = onForward.mock.calls[0]![0] as RelayForwardLog
+    expect(log.rockSessionId).toBe('parent-session-1')
+    const [, init] = forward.mock.calls[0]! as [string, RequestInit]
+    expect((init.headers as Headers).get('x-rock-session-id')).toBe('parent-session-1')
+  })
 })
 
 describe('enrichForwardLog', () => {

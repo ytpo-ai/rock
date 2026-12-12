@@ -39,6 +39,7 @@ Rock ConnectorClient 的 LLM 内网转发端点（D-034）。外部工具（Code
 - 路由：`POST /v1/bots/{agentBotId}/chat/completions`（`{agentBotId}` 来自 base_url 路径）。
 - 注入 header：`x-seagull-agent-bot-id` / `x-seagull-employee-id`（查 seagull-identity 认领）/ `x-seagull-connector-client-id` / `x-seagull-relayed: true`。
 - **会话头透传**：入站 `x-rock-session-id`（Rock/DSH 会话 id）/ `x-session-id` / `x-conversation-id`（外部工具会话 id）原样转发到云端，供 Seagull 按会话归并 LLM 调用。
+- **请求指纹兜底**：执行器未携带任何会话头时，relay 用「首条 user message 的 sha256」作为会话指纹，派生稳定会话 id（`relay-<hash 前16位>`）并缓存「指纹 → 会话 id」，转发时注入 `x-rock-session-id`。同一会话的首条 message 不变 → hash 稳定 → 云端 `llm_logs` 可按会话归并；id 由 hash 确定性生成，relay 重启后冷缓存也能重建同一 id。限制：首条 message 完全相同、但分属不同会话时会被归并到同一 id。
 - **模型强制**：无论入站请求体里的 `model` 是什么，转发前都替换为 `seagull-relay`，使 Seagull 始终按 bot 绑定模型路由，忽略外部工具传入的模型（不触发 `allowOverride`）。
 
 ## 服务暴露

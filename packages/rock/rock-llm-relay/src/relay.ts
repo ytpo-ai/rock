@@ -6,6 +6,7 @@
  *
  * @module @ytpo-ai/rock-llm-relay/relay
  */
+import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { PROVENANCE_HEADERS, type RelayRoute, type RockLlmRelayOptions } from './types.ts'
 
@@ -60,6 +61,10 @@ function wireProtocolOf(pathSuffix: string): string | undefined {
 /** Loopback LLM relay: forwards external-tool calls to the cloud Proxy. */
 export class RockLlmRelay {
   private server: Server | undefined
+  /** 请求内容指纹 → 派生会话 id 缓存（首次出现时记录创建时间；id 确定性可重建）。 */
+  private readonly derivedSessions = new Map<string, { sessionId: string; createdAt: number }>()
+  /** 缓存上限，避免长驻 relay 内存无限增长（FIFO 淘汰）。 */
+  private static readonly MAX_DERIVED_SESSIONS = 2000
 
   constructor(private readonly options: RockLlmRelayOptions) {}
 
@@ -111,10 +116,11 @@ export class RockLlmRelay {
     const startedAt = new Date().toISOString()
     try {
       const info = relayModelInfo(await this.readBody(req))
-      const sessionIds = this.sessionIds(req, info.sessionId)
+      const fingerprintSessionId = info.fingerprint === undefined ? undefined : this.sessionForFingerprint(info.fingerprint)
+      const sessionIds = this.sessionIds(req, info.sessionId, fingerprintSessionId)
       let upstream: Response
       try {
-        upstream = await this.forward(route, info.mappedBody, this.sessionHeaders(req, info.sessionId))
+        upstream = await this.forward(route, info.mappedBody, this.sessionHeaders(req, info.sessionId, fingerprintSessionId))
       } catch (error) {
         this.record(route, info, sessionIds, startedAt, undefined, diagnosticOf(error))
         this.writeJson(res, 502, { error: { message: diagnosticOf(error) } })
@@ -149,6 +155,25 @@ export class RockLlmRelay {
     return resolver === undefined ? routeKey : resolver(routeKey)
   }
 
+  /**
+   * Map a request-content fingerprint to a stable derived session id. The id is
+   * deterministic (`relay-<hash prefix>`), so it survives a relay restart even
+   * with a cold cache; the cache records the first-seen time and bounds memory.
+   * @param fingerprint - sha256 of the first user message.
+   * @returns the stable session id for this fingerprint.
+   */
+  private sessionForFingerprint(fingerprint: string): string {
+    const cached = this.derivedSessions.get(fingerprint)
+    if (cached !== undefined) return cached.sessionId
+    const sessionId = `relay-${fingerprint.slice(0, 16)}`
+    this.derivedSessions.set(fingerprint, { sessionId, createdAt: Date.now() })
+    if (this.derivedSessions.size > RockLlmRelay.MAX_DERIVED_SESSIONS) {
+      const oldest = this.derivedSessions.keys().next().value
+      if (oldest !== undefined) this.derivedSessions.delete(oldest)
+    }
+    return sessionId
+  }
+
   private async forward(route: RelayRoute, mappedBody: string, sessionHeaders: Record<string, string>): Promise<Response> {
     const url = `${this.options.cloudBaseUrl.replace(/\/$/, '')}/v1/bots/${route.agentBotId}${route.pathSuffix}${route.query ?? ''}`
     const headers = new Headers()
@@ -167,13 +192,13 @@ export class RockLlmRelay {
   }
 
   /** Extract the two session ids the inbound request may carry, opportunistically. */
-  private sessionIds(req: IncomingMessage, bodySessionId?: string): SessionIds {
+  private sessionIds(req: IncomingMessage, bodySessionId?: string, fingerprintSessionId?: string): SessionIds {
     const header = (name: string): string | undefined => {
       const value = req.headers[name]
       return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
     }
-    // Rock/父会话 id 只认 `x-rock-session-id` header（外部执行器通常不携带）。
-    const rockSessionId = header(PROVENANCE_HEADERS.sessionId)
+    // Rock/父会话 id 优先取 `x-rock-session-id` header；执行器不携带时回退到请求指纹派生的稳定 id。
+    const rockSessionId = header(PROVENANCE_HEADERS.sessionId) ?? fingerprintSessionId
     // 工具/外部执行器会话 id：header 优先，body.sessionId 兜底（DSH/Codex/OpenCode 常只带 body.sessionId）。
     const toolSessionId = header('x-session-id') ?? header('x-conversation-id') ?? bodySessionId
     return {
@@ -183,11 +208,16 @@ export class RockLlmRelay {
   }
 
   /** Extract the inbound session headers to forward verbatim to the cloud Proxy. */
-  private sessionHeaders(req: IncomingMessage, bodySessionId?: string): Record<string, string> {
+  private sessionHeaders(req: IncomingMessage, bodySessionId?: string, fingerprintSessionId?: string): Record<string, string> {
     const out: Record<string, string> = {}
     for (const name of SESSION_HEADER_NAMES) {
       const value = req.headers[name]
       if (typeof value === 'string' && value.trim() !== '') out[name] = value.trim()
+    }
+    // 执行器不携带 x-rock-session-id 时，用请求指纹派生的稳定 id 兜底，
+    // 让云端 llm_logs 能按会话归并（由 relay 计算，不改执行器）。
+    if (out['x-rock-session-id'] === undefined && fingerprintSessionId !== undefined && fingerprintSessionId !== '') {
+      out['x-rock-session-id'] = fingerprintSessionId
     }
     // 兜底：外部执行器常只带 body.sessionId（不带 x-session-id header），
     // 把它填进 x-session-id，让云端 llm-proxy 能承接工具会话 id 归并 session。
@@ -269,6 +299,8 @@ const RELAY_MODEL = 'seagull-relay'
 interface RelayModelInfo {
   requestModel?: string
   sessionId?: string
+  /** 首条 user message 的 sha256 指纹；执行器不带会话 id 时据此派生稳定会话 id。 */
+  fingerprint?: string
   mappedBody: string
 }
 
@@ -278,7 +310,55 @@ interface SessionIds {
   toolSessionId?: string
 }
 
-/** Parse the body, capture the original `model`/`sessionId`, and stamp `model` with {@link RELAY_MODEL}. */
+/** Concatenate the text of one message content value (string or content blocks). */
+function textOfContent(content: unknown): string | undefined {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return undefined
+  const parts: string[] = []
+  for (const part of content) {
+    if (typeof part === 'string') parts.push(part)
+    else if (typeof part === 'object' && part !== null) {
+      const record = part as Record<string, unknown>
+      if (typeof record.text === 'string') parts.push(record.text)
+      else if (typeof record.content === 'string') parts.push(record.content)
+    }
+  }
+  return parts.length > 0 ? parts.join('\n') : undefined
+}
+
+/**
+ * Extract the first user message text across chat-completions / responses / anthropic bodies.
+ * @param body - the parsed request body.
+ * @returns the trimmed text of the first user message, or `undefined` when absent.
+ */
+function firstUserText(body: Record<string, unknown>): string | undefined {
+  const items: unknown[] = []
+  if (Array.isArray(body.messages)) items.push(...(body.messages as unknown[]))
+  if (Array.isArray(body.input)) items.push(...(body.input as unknown[]))
+  for (const item of items) {
+    if (typeof item !== 'object' || item === null) continue
+    const record = item as Record<string, unknown>
+    if (record.role !== 'user') continue
+    const text = textOfContent(record.content)
+    if (text !== undefined && text.trim() !== '') return text.trim()
+  }
+  return undefined
+}
+
+/**
+ * Stable content fingerprint of the request: sha256 of the first user message.
+ * That message is identical across every request in one session, so the hash
+ * stays stable and lets the relay group requests whose executor sends no session id.
+ * @param body - the parsed request body.
+ * @returns the hex fingerprint, or `undefined` when the body has no user message.
+ */
+function fingerprintOf(body: Record<string, unknown>): string | undefined {
+  const text = firstUserText(body)
+  if (text === undefined) return undefined
+  return createHash('sha256').update(text).digest('hex')
+}
+
+/** Parse the body, capture the original `model`/`sessionId`/fingerprint, and stamp `model` with {@link RELAY_MODEL}. */
 function relayModelInfo(body: string): RelayModelInfo {
   let parsed: unknown
   try {
@@ -290,10 +370,12 @@ function relayModelInfo(body: string): RelayModelInfo {
   const record = parsed as Record<string, unknown>
   const requestModel = typeof record.model === 'string' ? record.model : undefined
   const sessionId = typeof record.sessionId === 'string' ? record.sessionId : undefined
+  const fingerprint = fingerprintOf(record)
   record.model = RELAY_MODEL
   return {
     ...(requestModel === undefined ? {} : { requestModel }),
     ...(sessionId === undefined ? {} : { sessionId }),
+    ...(fingerprint === undefined ? {} : { fingerprint }),
     mappedBody: JSON.stringify(parsed),
   }
 }
