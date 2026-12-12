@@ -1,8 +1,9 @@
 /**
  * Durable Rock workspace store: owns the local employee workspace root and the
- * task archive skeleton (`.tasks/` + `projects/<projectId>/.tasks/`). State and
- * the mirrored project list persist as small JSON files beside the connector
- * key.
+ * task archive skeleton (`.tasks/` + `projects/<projectId>/.tasks/`). The
+ * workspace pointer persists in the Harness home (`~/.rock`), while the runtime
+ * data directory (`.rock/`) and the mirrored project list live under the
+ * workspace root.
  *
  * @module @ytpo-ai/rock-workspace/service
  */
@@ -11,9 +12,16 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { ProjectDirOverrides, WorkspaceProject, WorkspaceState } from './types.ts'
 
+/** Pre-anchor workspace pointer location (repo-relative), migrated into the Harness home on first load. */
+const LEGACY_WORKSPACE_PATH = '../.rock/workspace.json'
+/** Pre-onboarding runtime-data directory (repo-relative), used before the workspace is initialized. */
+const LEGACY_DATA_DIR = '../.rock'
+/** Directory name of the runtime data store under the workspace root. */
+const ROCK_DATA_DIR = '.rock'
+
 /** Constructor options owned by the plugin's `apply`. */
 export interface WorkspaceServiceOptions {
-  /** Local JSON file persisting the workspace state. */
+  /** Local JSON file persisting the workspace pointer (in the Harness home). */
   workspacePath: string
   /** Default workspace root used on first run (may contain a leading `~`). */
   defaultRoot: string
@@ -27,8 +35,16 @@ export class WorkspaceService {
 
   constructor(private readonly options: WorkspaceServiceOptions) {
     this.state = readState(options.workspacePath)
-    this.projects = readProjects(options.workspacePath)
-    this.dirs = new Map(Object.entries(readProjectDirs(options.workspacePath)))
+    if (this.state === null) {
+      // Migrate the legacy repo-relative pointer (pre-anchor) into the home pointer.
+      const legacy = readState(LEGACY_WORKSPACE_PATH)
+      if (legacy !== null) {
+        this.state = legacy
+        persistState(options.workspacePath, legacy)
+      }
+    }
+    this.projects = readProjects(this.rockDataDir())
+    this.dirs = new Map(Object.entries(readProjectDirs(this.rockDataDir())))
     this.migrateLegacyTasks()
   }
 
@@ -47,6 +63,13 @@ export class WorkspaceService {
     return resolve(expandHome(this.options.defaultRoot))
   }
 
+  /** The runtime data directory (`<root>/.rock`), falling back to the legacy repo-relative dir before onboarding. */
+  rockDataDir(): string {
+    const root = this.state?.rootPath
+    if (root === undefined || root === null) return resolve(LEGACY_DATA_DIR)
+    return join(root, ROCK_DATA_DIR)
+  }
+
   /** Initialize (or re-point) the workspace root, creating the archive skeleton. */
   initialize(rootPath: string): WorkspaceState {
     const absolute = resolve(expandHome(rootPath))
@@ -57,6 +80,7 @@ export class WorkspaceService {
     // Migrate any legacy `tasks/` tree before creating `.tasks/`, so a re-point
     // to an existing directory keeps its history instead of stranding it.
     this.migrateLegacyTasks()
+    mkdirSync(join(absolute, ROCK_DATA_DIR), { recursive: true })
     mkdirSync(join(absolute, '.tasks'), { recursive: true })
     mkdirSync(join(absolute, 'projects'), { recursive: true })
     return next
@@ -120,7 +144,7 @@ export class WorkspaceService {
       this.dirs.set(projectId, absolute)
       mkdirSync(join(absolute, '.tasks'), { recursive: true })
     }
-    persistProjectDirs(this.options.workspacePath, Object.fromEntries(this.dirs))
+    persistProjectDirs(this.rockDataDir(), Object.fromEntries(this.dirs))
     return this.projectDir(projectId)
   }
 
@@ -133,7 +157,7 @@ export class WorkspaceService {
       mkdirSync(join(root, 'projects', dir, '.tasks'), { recursive: true })
     }
     this.projects = projects
-    persistProjects(this.options.workspacePath, projects)
+    persistProjects(this.rockDataDir(), projects)
     return projects
   }
 
@@ -197,8 +221,8 @@ function persistState(workspacePath: string, state: WorkspaceState): void {
 }
 
 /** Read the mirrored project list, defaulting to empty. */
-function readProjects(workspacePath: string): WorkspaceProject[] {
-  const projectsPath = projectsPathOf(workspacePath)
+function readProjects(dataDir: string): WorkspaceProject[] {
+  const projectsPath = projectsPathOf(dataDir)
   let raw: string
   try {
     raw = readFileSync(projectsPath, 'utf8')
@@ -211,15 +235,15 @@ function readProjects(workspacePath: string): WorkspaceProject[] {
 }
 
 /** Persist the mirrored project list atomically. */
-function persistProjects(workspacePath: string, projects: WorkspaceProject[]): void {
-  const projectsPath = projectsPathOf(workspacePath)
+function persistProjects(dataDir: string, projects: WorkspaceProject[]): void {
+  const projectsPath = projectsPathOf(dataDir)
   mkdirSync(dirname(projectsPath), { recursive: true })
   writeFileSync(projectsPath, `${JSON.stringify(projects, null, 2)}\n`, 'utf8')
 }
 
-/** The `projects.json` beside the workspace state file. */
-function projectsPathOf(workspacePath: string): string {
-  return join(dirname(workspacePath), 'projects.json')
+/** The `projects.json` inside the runtime data directory. */
+function projectsPathOf(dataDir: string): string {
+  return join(dataDir, 'projects.json')
 }
 
 /** Expand a leading `~` to the user's home directory. */
@@ -268,10 +292,10 @@ function isProjects(value: unknown): value is WorkspaceProject[] {
 }
 
 /** Read the per-project directory overrides, defaulting to empty. */
-function readProjectDirs(workspacePath: string): ProjectDirOverrides {
+function readProjectDirs(dataDir: string): ProjectDirOverrides {
   let raw: string
   try {
-    raw = readFileSync(projectDirsPathOf(workspacePath), 'utf8')
+    raw = readFileSync(projectDirsPathOf(dataDir), 'utf8')
   } catch {
     return {}
   }
@@ -281,15 +305,15 @@ function readProjectDirs(workspacePath: string): ProjectDirOverrides {
 }
 
 /** Persist the per-project directory overrides atomically. */
-function persistProjectDirs(workspacePath: string, dirs: ProjectDirOverrides): void {
-  const projectDirsPath = projectDirsPathOf(workspacePath)
+function persistProjectDirs(dataDir: string, dirs: ProjectDirOverrides): void {
+  const projectDirsPath = projectDirsPathOf(dataDir)
   mkdirSync(dirname(projectDirsPath), { recursive: true })
   writeFileSync(projectDirsPath, `${JSON.stringify(dirs, null, 2)}\n`, 'utf8')
 }
 
-/** The `project-dirs.json` beside the workspace state file. */
-function projectDirsPathOf(workspacePath: string): string {
-  return join(dirname(workspacePath), 'project-dirs.json')
+/** The `project-dirs.json` inside the runtime data directory. */
+function projectDirsPathOf(dataDir: string): string {
+  return join(dataDir, 'project-dirs.json')
 }
 
 /** Whether an unknown value is a well-formed directory-override map. */

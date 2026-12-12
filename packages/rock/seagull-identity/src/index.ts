@@ -19,6 +19,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { join } from 'node:path'
 import type { BotDefinition } from '@ytpo-ai/rock-bot-manager'
 import { SeagullIdentityService } from './service.ts'
 import type { ToolType } from './types.ts'
@@ -79,7 +80,7 @@ export function apply(ctx: Context, config: Config): void {
   const service = new SeagullIdentityService({
     ...config.gatewayUrl === undefined ? {} : { gatewayUrl: config.gatewayUrl },
     ...config.employeeId === undefined ? {} : { employeeId: config.employeeId },
-    ...config.claimFile === undefined ? {} : { claimFile: config.claimFile },
+    claimFile: config.claimFile ?? resolveRockDataFile(ctx, 'claims.json'),
     bindings: config.bindings ?? {},
     ...config.defaultToolType === undefined ? {} : { defaultToolType: config.defaultToolType },
     defaultProvider: config.providerName ?? DEFAULT_PROVIDER,
@@ -119,6 +120,13 @@ function cleanBot(bot: BotDefinition): BotDefinition {
     },
     ...bot.tool === undefined ? {} : { tool: { toolType: bot.tool.toolType } },
   }
+}
+
+/** Resolve one runtime-data file path under `<workspaceRoot>/.rock/`. */
+function resolveRockDataFile(ctx: Context, filename: string): string {
+  const workspace = ctx.get('rockWorkspace') as { rockDataDir(): string } | undefined
+  if (workspace === undefined) throw new Error('rockWorkspace service unavailable')
+  return join(workspace.rockDataDir(), filename)
 }
 
 declare module '@deepseek-ai/cordis' {

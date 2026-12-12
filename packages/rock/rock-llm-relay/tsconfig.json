@@ -16,6 +16,9 @@
     },
     {
       "path": "../rock-log-store"
+    },
+    {
+      "path": "../../util/home-paths"
     }
   ]
 }

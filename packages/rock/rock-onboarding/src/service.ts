@@ -4,10 +4,13 @@
  *
  * @module @ytpo-ai/rock-onboarding/service
  */
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { ConnectorIdentity, ConnectorKeyRecord, ConnectorKeyView } from './types.ts'
+
+/** Pre-anchor connector-key location (repo-relative), migrated into the Harness home on first load. */
+const LEGACY_KEY_PATH = '../.rock/connector-key.json'
 
 /** Constructor options owned by the plugin's `apply`. */
 export interface ConnectorKeyServiceOptions {
@@ -23,6 +26,13 @@ export class ConnectorKeyService {
 
   constructor(private readonly options: ConnectorKeyServiceOptions) {
     this.record = readRecord(options.keyPath)
+    if (this.record === null) {
+      const legacy = readRecord(LEGACY_KEY_PATH)
+      if (legacy !== null) {
+        this.record = legacy
+        persistRecordSync(options.keyPath, legacy)
+      }
+    }
   }
 
   /** The stored record, or null when no key has been added yet. */
@@ -80,6 +90,12 @@ async function persistRecord(keyPath: string, record: ConnectorKeyRecord): Promi
   const tmp = `${keyPath}.${process.pid}.tmp`
   await writeFile(tmp, `${JSON.stringify(record, null, 2)}\n`, 'utf8')
   await rename(tmp, keyPath)
+}
+
+/** Persist one migrated key record synchronously (best-effort, non-atomic). */
+function persistRecordSync(keyPath: string, record: ConnectorKeyRecord): void {
+  mkdirSync(dirname(keyPath), { recursive: true })
+  writeFileSync(keyPath, `${JSON.stringify(record, null, 2)}\n`, 'utf8')
 }
 
 /** Whether an unknown value is a well-formed key record. */

@@ -17,6 +17,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { join } from 'node:path'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import { mapToM3 } from './m3.ts'
 import { GatewayReporter } from './reporter.ts'
@@ -94,7 +95,7 @@ export function apply(ctx: Context, config: Config): void {
     gatewayUrl: config.gatewayUrl,
     connectorClientId: config.connectorClientId,
     ...config.employeeId === undefined ? {} : { employeeId: config.employeeId },
-    ...config.bufferPath === undefined ? {} : { bufferPath: config.bufferPath },
+    bufferPath: config.bufferPath ?? resolveRockDataFile(ctx, 'events.jsonl'),
     flushIntervalMs: config.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS,
     maxBatchSize: config.maxBatchSize ?? DEFAULT_MAX_BATCH_SIZE,
     post: postBatch,
@@ -124,4 +125,11 @@ export function resolveIdentity(
     connectorClientId: record?.clientId ?? config.connectorClientId,
     ...(record?.employeeId ?? config.employeeId) === undefined ? {} : { employeeId: record?.employeeId ?? config.employeeId },
   }
+}
+
+/** Resolve one runtime-data file path under `<workspaceRoot>/.rock/`. */
+function resolveRockDataFile(ctx: Context, filename: string): string {
+  const workspace = ctx.get('rockWorkspace') as { rockDataDir(): string } | undefined
+  if (workspace === undefined) throw new Error('rockWorkspace service unavailable')
+  return join(workspace.rockDataDir(), filename)
 }

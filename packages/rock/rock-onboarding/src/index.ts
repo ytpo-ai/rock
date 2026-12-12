@@ -7,20 +7,22 @@
  * - id: rock-onboarding
  *   name: '@ytpo-ai/rock-onboarding'
  *   config:
- *     keyPath: ../.rock/connector-key.json
+ *     keyPath: ~/.rock/storages/rock/connector-key.json
  * ```
  *
  * @module @ytpo-ai/rock-onboarding
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { ConnectorKeyService } from './service.ts'
 import type { ConnectorIdentity, ConnectorKeyRecord, ConnectorKeyView } from './types.ts'
 
 export type * from './types.ts'
 
-const DEFAULT_KEY_PATH = '../.rock/connector-key.json'
+/** Connector key in the Harness home (`~/.rock/storages/rock/connector-key.json`). */
+const DEFAULT_KEY_PATH = dshHomePath('storages', 'rock', 'connector-key.json')
 
 /** Deployment-owned identity facts; every field is patchable from cordis.yml. */
 export interface Config {

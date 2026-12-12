@@ -27,6 +27,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { join } from 'node:path'
 import { RotatingJsonlLog } from '@ytpo-ai/rock-log-store'
 import { CloudLlmAdapter } from './adapter.ts'
 import type { LlmRequestLog } from './types.ts'
@@ -36,7 +37,7 @@ export const inject = ['llm']
 export type * from './types.ts'
 
 const DEFAULT_MODEL = 'rock-model'
-const DEFAULT_LOG_PATH = '../.rock/llm-adapter-logs.jsonl'
+const DEFAULT_LOG_FILE = 'llm-adapter-logs.jsonl'
 
 /** One provider route accepted from cordis.yml, mirroring `CloudProviderConfig`. */
 export interface ProviderConfig {
@@ -73,7 +74,7 @@ const providerSchema = z.object({
 
 export const Config: z<Config> = z.object({
   providers: z.dict(providerSchema).default({}),
-  logPath: z.string().min(1).default(DEFAULT_LOG_PATH),
+  logPath: z.string().min(1),
 })
 
 /** Minimal structural view of the `seagull-identity` service (optional dep). */
@@ -140,7 +141,7 @@ export function apply(ctx: Context, config: Config): void {
   if (Object.keys(providers).length === 0) return
 
   const logStore = new RotatingJsonlLog<LlmRequestLog>({
-    path: config.logPath ?? DEFAULT_LOG_PATH,
+    path: config.logPath ?? resolveRockDataFile(ctx, DEFAULT_LOG_FILE),
     keyOf: log => log.agentBotId ?? '',
     onError: (error: unknown) => {
       ctx.logger.warn(`rock-cloud-llm-adapter: failed to persist request log: ${messageOf(error)}`)
@@ -173,6 +174,13 @@ function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message
   if (typeof error === 'string') return error
   return 'unknown error'
+}
+
+/** Resolve one runtime-data file path under `<workspaceRoot>/.rock/`. */
+function resolveRockDataFile(ctx: Context, filename: string): string {
+  const workspace = ctx.get('rockWorkspace') as { rockDataDir(): string } | undefined
+  if (workspace === undefined) throw new Error('rockWorkspace service unavailable')
+  return join(workspace.rockDataDir(), filename)
 }
 
 /**

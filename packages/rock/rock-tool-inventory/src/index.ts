@@ -21,7 +21,7 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { watch as chokidarWatch } from 'chokidar'
 import type { Context } from '@deepseek-ai/cordis'
@@ -80,12 +80,6 @@ const DEFAULT_TOOLS: readonly ToolDescriptor[] = [
   { id: 'claude-code', command: 'claude', configurable: true },
 ]
 
-/** JSON file persisting the last detection result across restarts. */
-const DEFAULT_STATE_PATH = '../.rock/tool-inventory.json'
-
-/** JSON file persisting the user-supplied service connections (url + token). */
-const DEFAULT_CONNECTIONS_PATH = '../.rock/tool-connections.json'
-
 /** Deployment-owned probe targets; patchable from cordis.yml. */
 export interface Config {
   /** Tool descriptors to probe; defaults to the shipped targets. */
@@ -114,8 +108,8 @@ export default class RockToolInventoryController extends TypertRemoteService {
       configurable: z.boolean().default(false),
       requiresToken: z.boolean().default(false),
     })).default([...DEFAULT_TOOLS]),
-    statePath: z.string().min(1).default(DEFAULT_STATE_PATH),
-    connectionsPath: z.string().min(1).default(DEFAULT_CONNECTIONS_PATH),
+    statePath: z.string().min(1),
+    connectionsPath: z.string().min(1),
     pollIntervalMs: z.number().step(1).min(1000).default(DEFAULT_POLL_INTERVAL_MS),
     serviceProbeTimeoutMs: z.number().step(1).min(100).default(DEFAULT_PROBE_TIMEOUT_MS),
     reportToolStatus: z.boolean().default(true),
@@ -140,8 +134,8 @@ export default class RockToolInventoryController extends TypertRemoteService {
   constructor(ctx: Context, config: Config) {
     super(ctx, 'rockToolInventory')
     this.tools = config.tools ?? DEFAULT_TOOLS
-    this.statePath = config.statePath ?? DEFAULT_STATE_PATH
-    this.connectionsPath = config.connectionsPath ?? DEFAULT_CONNECTIONS_PATH
+    this.statePath = config.statePath ?? rockDataFile(ctx, 'tool-inventory.json')
+    this.connectionsPath = config.connectionsPath ?? rockDataFile(ctx, 'tool-connections.json')
     this.connections = this.loadConnections()
     const persisted = this.loadPersisted()
     this.state = {
@@ -656,6 +650,13 @@ function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message
   if (typeof error === 'string') return error
   return 'unknown error'
+}
+
+/** Resolve one runtime-data file path under `<workspaceRoot>/.rock/`. */
+function rockDataFile(ctx: Context, filename: string): string {
+  const workspace = ctx.get('rockWorkspace') as { rockDataDir(): string } | undefined
+  if (workspace === undefined) throw new Error('rockWorkspace service unavailable')
+  return join(workspace.rockDataDir(), filename)
 }
 
 /** Whether an unknown value is a well-formed ToolStatus. */

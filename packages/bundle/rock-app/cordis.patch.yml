@@ -186,7 +186,7 @@
       config:
         gatewayUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/claims'"
         employeeId: !!js "process.env.SEAGULL_EMPLOYEE_ID || 'employee-a'"
-        claimFile: !!js "process.env.ROCK_CLAIM_FILE || '../.rock/claims.json'"
+        claimFile: !!js "process.env.ROCK_CLAIM_FILE || undefined"
         bindings:
           agent-bot-C: codex
 
@@ -199,7 +199,7 @@
         gatewayUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/report'"
         connectorClientId: !!js "process.env.ROCK_CONNECTOR_CLIENT_ID || 'rock-employee-a'"
         employeeId: !!js "process.env.SEAGULL_EMPLOYEE_ID || 'employee-a'"
-        bufferPath: !!js "process.env.ROCK_BUFFER_PATH || '../.rock/events.jsonl'"
+        bufferPath: !!js "process.env.ROCK_BUFFER_PATH || undefined"
 
     # ── plugin④ rock-heartbeat: periodic liveness to the gateway (REQ-0078) ──
     # Always mounted; resolves the connector key from rock-onboarding, so it
@@ -215,7 +215,7 @@
     - id: rock-bot-manager
       name: '@ytpo-ai/rock-bot-manager'
       config:
-        storePath: !!js "process.env.ROCK_BOT_STORE || '../.rock/bots.json'"
+        storePath: !!js "process.env.ROCK_BOT_STORE || undefined"
         tasksUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/gateway/tasks'"
         employeeId: !!js "process.env.SEAGULL_EMPLOYEE_ID || 'employee-a'"
 
@@ -245,7 +245,7 @@
     - id: rock-workspace
       name: '@ytpo-ai/rock-workspace'
       config:
-        workspacePath: !!js "process.env.ROCK_WORKSPACE_PATH || '../.rock/workspace.json'"
+        workspacePath: !!js "process.env.ROCK_WORKSPACE_PATH || undefined"
         defaultRoot: !!js "process.env.ROCK_WORKSPACE_ROOT || '~/Documents/SeagullWorkspace'"
 
     # ── rock-tasks: overview + task-management panels over the task queue ──
@@ -254,7 +254,7 @@
       config:
         tasksUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/gateway/tasks'"
         employeeId: !!js "process.env.SEAGULL_EMPLOYEE_ID || 'employee-a'"
-        indexPath: !!js "process.env.ROCK_ARCHIVE_INDEX_PATH || '../.rock/archive-index.json'"
+        indexPath: !!js "process.env.ROCK_ARCHIVE_INDEX_PATH || undefined"
 
 # ── assistant preset: the dedicated assistant runs its own loop (D-035) ──
 - insert:

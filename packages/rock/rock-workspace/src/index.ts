@@ -7,7 +7,7 @@
  * - id: rock-workspace
  *   name: '@ytpo-ai/rock-workspace'
  *   config:
- *     workspacePath: ../.rock/workspace.json
+ *     workspacePath: ~/.rock/storages/rock/workspace.json
  *     defaultRoot: ~/Documents/SeagullWorkspace
  * ```
  *
@@ -15,6 +15,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { WorkspaceService } from './service.ts'
 
 export type * from './types.ts'
@@ -22,12 +23,13 @@ export type * from './types.ts'
 export const name = 'rock-workspace'
 export const inject = []
 
-const DEFAULT_WORKSPACE_PATH = '../.rock/workspace.json'
+/** Workspace pointer in the Harness home (`~/.rock/storages/rock/workspace.json`). */
+const DEFAULT_WORKSPACE_PATH = dshHomePath('storages', 'rock', 'workspace.json')
 const DEFAULT_ROOT = '~/Documents/SeagullWorkspace'
 
 /** Deployment-owned workspace facts; every field is patchable from cordis.yml. */
 export interface Config {
-  /** Local JSON file persisting the workspace state. */
+  /** Local JSON file persisting the workspace pointer (Harness home by default). */
   workspacePath?: string
   /** Default workspace root used on first run (may contain a leading `~`). */
   defaultRoot?: string

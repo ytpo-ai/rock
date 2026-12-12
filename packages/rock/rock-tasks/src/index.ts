@@ -15,6 +15,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { AgentOptions } from '@deepseek-ai/dsh-agent'
@@ -49,7 +50,7 @@ export interface Config {
   /** Employee id the tasks endpoint filters by. */
   employeeId: string
   /** Durable archive index file path. */
-  indexPath: string
+  indexPath?: string
 }
 
 /** Remote service carrying the projected task queue. */
@@ -58,7 +59,7 @@ export default class RockTasksController extends TypertRemoteService {
   static Config: z<Config> = z.object({
     tasksUrl: z.string().min(1).default(''),
     employeeId: z.string().min(1).default(''),
-    indexPath: z.string().min(1).default('../.rock/archive-index.json'),
+    indexPath: z.string().min(1),
   })
 
   private readonly config: Config
@@ -71,14 +72,16 @@ export default class RockTasksController extends TypertRemoteService {
     const workspace = ctx.get('rockWorkspace') as {
       resolveTaskPath(taskId: string, projectId?: string | null): string
       rootPath(): string | null
+      rockDataDir(): string
     } | undefined
+    const indexPath = config.indexPath ?? (workspace === undefined ? '' : join(workspace.rockDataDir(), 'archive-index.json'))
     this.records = new TaskArchiveStore({
       resolvePath: (taskId, projectId) => {
         if (workspace === undefined) throw new Error('rockWorkspace service unavailable')
         return workspace.resolveTaskPath(taskId, projectId)
       },
       rootPath: () => workspace?.rootPath() ?? null,
-      indexPath: config.indexPath,
+      indexPath,
     })
     this.records.replay()
     // Mirror the employee-visible projects into the workspace (slug → directory)

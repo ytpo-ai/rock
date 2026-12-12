@@ -15,6 +15,7 @@
  * @module @ytpo-ai/rock-bot-manager
  */
 import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -45,10 +46,6 @@ import type { BotDebugState, BotDeployState, BotDeploymentRow, BotDefinition, Bo
 
 export { presetForToolType } from './tool-preset.ts'
 export type * from './types.ts'
-
-const DEFAULT_STORE_PATH = '../.rock/bots.json'
-const DEFAULT_BINDINGS_PATH = '../.rock/bindings.json'
-const DEFAULT_DEPLOYMENTS_PATH = '../.rock/deployments.json'
 
 /** Thin-relay assistant preset id used to drive a skill-based deployment. */
 const ASSISTANT_PRESET = 'assistant'
@@ -103,12 +100,12 @@ interface IdentityLike {
 export default class RockBotController extends TypertRemoteService {
   static inject = []
   static Config: z<Config> = z.object({
-    storePath: z.string().min(1).default(DEFAULT_STORE_PATH),
+    storePath: z.string().min(1),
     tasksUrl: z.string().default(''),
     employeeId: z.string().default(''),
     toolTypes: z.array(z.string().min(1)).default(DEFAULT_TOOL_TYPES),
-    bindingsPath: z.string().min(1).default(DEFAULT_BINDINGS_PATH),
-    deploymentsPath: z.string().min(1).default(DEFAULT_DEPLOYMENTS_PATH),
+    bindingsPath: z.string().min(1),
+    deploymentsPath: z.string().min(1),
   })
 
   private readonly service: RockBotService
@@ -131,9 +128,9 @@ export default class RockBotController extends TypertRemoteService {
     super(ctx, 'rockBots')
     this.config = config
     this.service = new RockBotService({
-      store: new JsonFileBotStore(config.storePath ?? DEFAULT_STORE_PATH),
-      bindingsStore: new JsonFileBindingStore(config.bindingsPath ?? DEFAULT_BINDINGS_PATH),
-      deploymentsStore: new JsonFileDeploymentStore(config.deploymentsPath ?? DEFAULT_DEPLOYMENTS_PATH),
+      store: new JsonFileBotStore(config.storePath ?? rockDataFile(ctx, 'bots.json')),
+      bindingsStore: new JsonFileBindingStore(config.bindingsPath ?? rockDataFile(ctx, 'bindings.json')),
+      deploymentsStore: new JsonFileDeploymentStore(config.deploymentsPath ?? rockDataFile(ctx, 'deployments.json')),
     })
     void this.service.load().then(() => {
       this.resetStaleDeployments()
@@ -1021,6 +1018,13 @@ function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message
   if (typeof error === 'string') return error
   return 'unknown error'
+}
+
+/** Resolve one runtime-data file path under `<workspaceRoot>/.rock/`. */
+function rockDataFile(ctx: Context, filename: string): string {
+  const workspace = ctx.get('rockWorkspace') as { rockDataDir(): string } | undefined
+  if (workspace === undefined) throw new Error('rockWorkspace service unavailable')
+  return join(workspace.rockDataDir(), filename)
 }
 
 /** Resolved identity for a bot being debugged: display name, tool binding, and delegator LLM route. */

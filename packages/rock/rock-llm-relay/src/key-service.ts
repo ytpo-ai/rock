@@ -7,9 +7,12 @@
  * @module @ytpo-ai/rock-llm-relay/key-service
  */
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
+
+/** Pre-anchor relay-key location (repo-relative), migrated into the Harness home on first load. */
+const LEGACY_KEY_PATH = '../.rock/relay-key.json'
 
 /** Persisted relay-key record. */
 export interface RelayKeyRecord {
@@ -23,7 +26,14 @@ export class RelayKeyService {
   private readonly generated: boolean
 
   constructor(private readonly keyPath: string) {
-    const existing = readRecord(keyPath)
+    let existing = readRecord(keyPath)
+    if (existing === null) {
+      const legacy = readRecord(LEGACY_KEY_PATH)
+      if (legacy !== null) {
+        persistRecordSync(keyPath, legacy)
+        existing = legacy
+      }
+    }
     this.generated = existing === null
     this.record = existing ?? { key: `sk-rock-${randomBytes(24).toString('hex')}` }
   }
@@ -69,4 +79,10 @@ async function persistRecord(keyPath: string, record: RelayKeyRecord): Promise<v
   const tmp = `${keyPath}.${process.pid}.tmp`
   await writeFile(tmp, `${JSON.stringify(record, null, 2)}\n`, 'utf8')
   await rename(tmp, keyPath)
+}
+
+/** Persist one migrated key record synchronously (best-effort, non-atomic). */
+function persistRecordSync(keyPath: string, record: RelayKeyRecord): void {
+  mkdirSync(dirname(keyPath), { recursive: true })
+  writeFileSync(keyPath, `${JSON.stringify(record, null, 2)}\n`, 'utf8')
 }

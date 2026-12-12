@@ -13,13 +13,15 @@
  *     port: 4090
  *     cloudBaseUrl: http://127.0.0.1:3000
  *     connectorClientId: rock-employee-a
- *     keyPath: ../.rock/relay-key.json
+ *     keyPath: ~/.rock/storages/rock/relay-key.json
  * ```
  *
  * @module @ytpo-ai/rock-llm-relay
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
+import { join } from 'node:path'
 import { RotatingJsonlLog } from '@ytpo-ai/rock-log-store'
 import { RelayKeyService } from './key-service.ts'
 import { RockLlmRelay } from './relay.ts'
@@ -31,8 +33,8 @@ export type * from './types.ts'
 
 const DEFAULT_HOST = '127.0.0.1'
 const DEFAULT_PORT = 4090
-const DEFAULT_KEY_PATH = '../.rock/relay-key.json'
-const DEFAULT_LOG_PATH = '../.rock/llm-relay-logs.jsonl'
+const DEFAULT_KEY_PATH = dshHomePath('storages', 'rock', 'relay-key.json')
+const DEFAULT_LOG_FILE = 'llm-relay-logs.jsonl'
 
 /** Minimal structural view of the `seagull-identity` service (optional dep). */
 interface IdentityLike {
@@ -63,7 +65,7 @@ export const Config: z<Config> = z.object({
   cloudBaseUrl: z.string().min(1),
   connectorClientId: z.string().min(1),
   keyPath: z.string().min(1).default(DEFAULT_KEY_PATH),
-  logPath: z.string().min(1).default(DEFAULT_LOG_PATH),
+  logPath: z.string().min(1),
 })
 
 /** Host-side surface exposed as `ctx.rockLlmRelay` for the bot-manager drawer. */
@@ -123,7 +125,7 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   const logStore = new RotatingJsonlLog<RelayForwardLog>({
-    path: config.logPath ?? DEFAULT_LOG_PATH,
+    path: config.logPath ?? resolveRockDataFile(ctx, DEFAULT_LOG_FILE),
     keyOf: log => log.agentBotId,
     onError: (error: unknown) => {
       ctx.logger.warn(`rock-llm-relay: failed to persist forward log: ${messageOf(error)}`)
@@ -172,6 +174,13 @@ function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message
   if (typeof error === 'string') return error
   return 'unknown error'
+}
+
+/** Resolve one runtime-data file path under `<workspaceRoot>/.rock/`. */
+function resolveRockDataFile(ctx: Context, filename: string): string {
+  const workspace = ctx.get('rockWorkspace') as { rockDataDir(): string } | undefined
+  if (workspace === undefined) throw new Error('rockWorkspace service unavailable')
+  return join(workspace.rockDataDir(), filename)
 }
 
 /**

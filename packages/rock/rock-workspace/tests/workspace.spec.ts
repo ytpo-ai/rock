@@ -45,6 +45,17 @@ describe('WorkspaceService', () => {
     }
   })
 
+  it('resolves the runtime data directory under the workspace root', async () => {
+    const { dir, service } = await makeService()
+    try {
+      const root = service.ensureInitialized().rootPath
+      expect(service.rockDataDir()).toBe(join(root, '.rock'))
+      expect(existsSync(join(root, '.rock'))).toBe(true)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('migrates legacy tasks/ directories to .tasks/ on load', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'rock-workspace-'))
     try {
@@ -128,8 +139,8 @@ describe('WorkspaceService', () => {
       expect(existsSync(join(root, 'projects', 'proj-a', '.tasks'))).toBe(true)
       expect(service.listProjects()).toEqual(projects)
 
-      // The mirrored list persists beside the state file.
-      const projectsPath = join(dir, '.rock', 'projects.json')
+      // The mirrored list persists under the workspace runtime data directory.
+      const projectsPath = join(root, '.rock', 'projects.json')
       expect(JSON.parse(readFileSync(projectsPath, 'utf8'))).toEqual(projects)
     } finally {
       await rm(dir, { recursive: true, force: true })
