@@ -33,7 +33,7 @@ import { CloudLlmAdapter } from './adapter.ts'
 import type { LlmRequestLog } from './types.ts'
 
 export const name = 'rock-cloud-llm-adapter'
-export const inject = ['llm']
+export const inject = ['llm', 'rockWorkspace']
 export type * from './types.ts'
 
 const DEFAULT_MODEL = 'rock-model'

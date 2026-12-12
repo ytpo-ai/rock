@@ -55,7 +55,7 @@ export interface Config {
 
 /** Remote service carrying the projected task queue. */
 export default class RockTasksController extends TypertRemoteService {
-  static inject = ['sessions']
+  static inject = ['sessions', 'rockWorkspace']
   static Config: z<Config> = z.object({
     tasksUrl: z.string().min(1).default(''),
     employeeId: z.string().min(1).default(''),

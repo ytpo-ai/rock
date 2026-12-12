@@ -24,7 +24,7 @@ import { GatewayReporter } from './reporter.ts'
 import type { RockReportEvent } from './types.ts'
 
 export const name = 'rock-gateway-reporter'
-export const inject = ['sessions']
+export const inject = ['sessions', 'rockWorkspace']
 
 const DEFAULT_FLUSH_INTERVAL_MS = 5_000
 const DEFAULT_MAX_BATCH_SIZE = 100

@@ -25,7 +25,7 @@ import { SeagullIdentityService } from './service.ts'
 import type { ToolType } from './types.ts'
 
 export const name = 'rock-seagull-identity'
-export const inject = ['rockOnboarding']
+export const inject = ['rockOnboarding', 'rockWorkspace']
 
 const DEFAULT_PROVIDER = 'seagull-cloud'
 const DEFAULT_MODEL = 'seagull-relay'

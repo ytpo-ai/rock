@@ -28,7 +28,7 @@ import { RockLlmRelay } from './relay.ts'
 import type { RelayForwardLog, RockLlmRelayFacts } from './types.ts'
 
 export const name = 'rock-llm-relay'
-export const inject = []
+export const inject = ['rockWorkspace']
 export type * from './types.ts'
 
 const DEFAULT_HOST = '127.0.0.1'

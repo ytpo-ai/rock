@@ -98,7 +98,7 @@ interface IdentityLike {
 
 /** Remote service carrying the local bot registry. */
 export default class RockBotController extends TypertRemoteService {
-  static inject = []
+  static inject = ['rockWorkspace']
   static Config: z<Config> = z.object({
     storePath: z.string().min(1),
     tasksUrl: z.string().default(''),

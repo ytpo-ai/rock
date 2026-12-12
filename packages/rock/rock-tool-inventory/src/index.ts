@@ -98,7 +98,7 @@ export interface Config {
 
 /** Remote service carrying the tool inventory and the assistant detection run. */
 export default class RockToolInventoryController extends TypertRemoteService {
-  static inject = []
+  static inject = ['rockWorkspace']
   static Config: z<Config> = z.object({
     tools: z.array(z.object({
       id: z.string().min(1),
