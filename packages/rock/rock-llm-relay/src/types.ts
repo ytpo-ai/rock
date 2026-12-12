@@ -81,6 +81,8 @@ export interface RelayForwardLog {
   toolSessionId?: string
   /** The original `model` field from the inbound request body (before mapping). */
   requestModel?: string
+  /** Number of messages/input items the inbound request carried; distinguishes a new same-input session. */
+  messageCount?: number
   /** The model id the relay stamps onto the forwarded body (`seagull-relay`). */
   mappedModel: string
   /** The bot's bound model resolved from the seat claim, when available. */

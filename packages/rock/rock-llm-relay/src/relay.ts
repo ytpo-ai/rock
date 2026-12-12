@@ -62,7 +62,7 @@ function wireProtocolOf(pathSuffix: string): string | undefined {
 export class RockLlmRelay {
   private server: Server | undefined
   /** 请求内容指纹 → 派生会话 id 缓存（首次出现时记录创建时间；id 确定性可重建）。 */
-  private readonly derivedSessions = new Map<string, { sessionId: string; createdAt: number }>()
+  private readonly derivedSessions = new Map<string, DerivedSession>()
   /** 缓存上限，避免长驻 relay 内存无限增长（FIFO 淘汰）。 */
   private static readonly MAX_DERIVED_SESSIONS = 2000
 
@@ -116,7 +116,9 @@ export class RockLlmRelay {
     const startedAt = new Date().toISOString()
     try {
       const info = relayModelInfo(await this.readBody(req))
-      const fingerprintSessionId = info.fingerprint === undefined ? undefined : this.sessionForFingerprint(info.fingerprint)
+      const fingerprintSessionId = info.fingerprint === undefined
+        ? undefined
+        : this.sessionForFingerprint(info.fingerprint, info.messageCount)
       const sessionIds = this.sessionIds(req, info.sessionId, fingerprintSessionId)
       let upstream: Response
       try {
@@ -156,17 +158,33 @@ export class RockLlmRelay {
   }
 
   /**
-   * Map a request-content fingerprint to a stable derived session id. The id is
-   * deterministic (`relay-<hash prefix>`), so it survives a relay restart even
-   * with a cold cache; the cache records the first-seen time and bounds memory.
-   * @param fingerprint - sha256 of the first user message.
-   * @returns the stable session id for this fingerprint.
+   * Map a request-content fingerprint to a derived session id. A lower message
+   * count than the live session's watermark means the same first message started
+   * a new conversation, so it mints a new generation id; otherwise the live
+   * session is reused. The id is `relay-<hash prefix>-<generation>`.
+   * @param fingerprint - sha256 of the first user message plus the request model.
+   * @param messageCount - number of messages/input items in this request.
+   * @returns the derived session id for this request.
    */
-  private sessionForFingerprint(fingerprint: string): string {
+  private sessionForFingerprint(fingerprint: string, messageCount: number): string {
     const cached = this.derivedSessions.get(fingerprint)
-    if (cached !== undefined) return cached.sessionId
-    const sessionId = `relay-${fingerprint.slice(0, 16)}`
-    this.derivedSessions.set(fingerprint, { sessionId, createdAt: Date.now() })
+    if (cached === undefined) return this.startDerivedSession(fingerprint, 0, messageCount)
+    if (messageCount < cached.maxMessageCount) {
+      return this.startDerivedSession(fingerprint, cached.generation + 1, messageCount)
+    }
+    cached.maxMessageCount = messageCount
+    return cached.sessionId
+  }
+
+  /** Mint and cache one derived session id for a fingerprint generation. */
+  private startDerivedSession(fingerprint: string, generation: number, messageCount: number): string {
+    const sessionId = `relay-${fingerprint.slice(0, 16)}-${generation}`
+    this.derivedSessions.set(fingerprint, {
+      sessionId,
+      generation,
+      maxMessageCount: messageCount,
+      createdAt: Date.now(),
+    })
     if (this.derivedSessions.size > RockLlmRelay.MAX_DERIVED_SESSIONS) {
       const oldest = this.derivedSessions.keys().next().value
       if (oldest !== undefined) this.derivedSessions.delete(oldest)
@@ -248,6 +266,7 @@ export class RockLlmRelay {
       ...(sessionIds.toolSessionId === undefined ? {} : { toolSessionId: sessionIds.toolSessionId }),
       ...(info.requestModel === undefined ? {} : { requestModel: info.requestModel }),
       mappedModel: RELAY_MODEL,
+      messageCount: info.messageCount,
       ...(status === undefined ? {} : { status }),
       ...(error === undefined ? {} : { error }),
     })
@@ -299,8 +318,10 @@ const RELAY_MODEL = 'seagull-relay'
 interface RelayModelInfo {
   requestModel?: string
   sessionId?: string
-  /** 首条 user message 的 sha256 指纹；执行器不带会话 id 时据此派生稳定会话 id。 */
+  /** 首条 user message + 请求模型的 sha256 指纹；执行器不带会话 id 时据此派生稳定会话 id。 */
   fingerprint?: string
+  /** 请求携带的消息/输入条目数，用于区分「同一输入的新会话」与「进行中的会话」。 */
+  messageCount: number
   mappedBody: string
 }
 
@@ -308,6 +329,14 @@ interface RelayModelInfo {
 interface SessionIds {
   rockSessionId?: string
   toolSessionId?: string
+}
+
+/** Cache entry for one fingerprint-derived session. */
+interface DerivedSession {
+  sessionId: string
+  generation: number
+  maxMessageCount: number
+  createdAt: number
 }
 
 /** Concatenate the text of one message content value (string or content blocks). */
@@ -346,16 +375,25 @@ function firstUserText(body: Record<string, unknown>): string | undefined {
 }
 
 /**
- * Stable content fingerprint of the request: sha256 of the first user message.
- * That message is identical across every request in one session, so the hash
- * stays stable and lets the relay group requests whose executor sends no session id.
+ * Stable content fingerprint of the request: sha256 of the first user message
+ * plus the requested model. That combination is identical across every request
+ * in one session, so the hash stays stable and lets the relay group requests
+ * whose executor sends no session id.
  * @param body - the parsed request body.
+ * @param model - the original request `model` (before the relay placeholder).
  * @returns the hex fingerprint, or `undefined` when the body has no user message.
  */
-function fingerprintOf(body: Record<string, unknown>): string | undefined {
+function fingerprintOf(body: Record<string, unknown>, model: string | undefined): string | undefined {
   const text = firstUserText(body)
   if (text === undefined) return undefined
-  return createHash('sha256').update(text).digest('hex')
+  return createHash('sha256').update(`${text}\n${model ?? ''}`).digest('hex')
+}
+
+/** Count the request's message/input items (one of the two is present per API). */
+function messageCountOf(body: Record<string, unknown>): number {
+  const messages = Array.isArray(body.messages) ? body.messages.length : 0
+  const input = Array.isArray(body.input) ? body.input.length : 0
+  return Math.max(messages, input)
 }
 
 /** Parse the body, capture the original `model`/`sessionId`/fingerprint, and stamp `model` with {@link RELAY_MODEL}. */
@@ -364,18 +402,20 @@ function relayModelInfo(body: string): RelayModelInfo {
   try {
     parsed = JSON.parse(body)
   } catch {
-    return { mappedBody: body }
+    return { messageCount: 0, mappedBody: body }
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return { mappedBody: body }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return { messageCount: 0, mappedBody: body }
   const record = parsed as Record<string, unknown>
   const requestModel = typeof record.model === 'string' ? record.model : undefined
   const sessionId = typeof record.sessionId === 'string' ? record.sessionId : undefined
-  const fingerprint = fingerprintOf(record)
+  const fingerprint = fingerprintOf(record, requestModel)
+  const messageCount = messageCountOf(record)
   record.model = RELAY_MODEL
   return {
     ...(requestModel === undefined ? {} : { requestModel }),
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(fingerprint === undefined ? {} : { fingerprint }),
+    messageCount,
     mappedBody: JSON.stringify(parsed),
   }
 }

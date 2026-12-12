@@ -291,7 +291,7 @@ describe('RockLlmRelay', () => {
     })
 
     const log = onForward.mock.calls[0]![0] as RelayForwardLog
-    expect(log.rockSessionId).toMatch(/^relay-[0-9a-f]{16}$/)
+    expect(log.rockSessionId).toMatch(/^relay-[0-9a-f]{16}-\d+$/)
 
     const [, init] = forward.mock.calls[0]! as [string, RequestInit]
     expect((init.headers as Headers).get('x-rock-session-id')).toBe(log.rockSessionId)
@@ -314,7 +314,7 @@ describe('RockLlmRelay', () => {
     }
 
     const ids = onForward.mock.calls.map(call => (call[0] as RelayForwardLog).rockSessionId)
-    expect(ids[0]).toMatch(/^relay-[0-9a-f]{16}$/)
+    expect(ids[0]).toMatch(/^relay-[0-9a-f]{16}-\d+$/)
     expect(ids[1]).toBe(ids[0])
   })
 
@@ -358,6 +358,55 @@ describe('RockLlmRelay', () => {
     expect(log.rockSessionId).toBe('parent-session-1')
     const [, init] = forward.mock.calls[0]! as [string, RequestInit]
     expect((init.headers as Headers).get('x-rock-session-id')).toBe('parent-session-1')
+  })
+
+  it('mints a new generation id when the same first message restarts with a smaller message count', async () => {
+    const onForward = vi.fn()
+    const forward = vi.fn().mockResolvedValue(sseResponse())
+    const server = relay({ forward, onForward })
+    servers.push(server)
+    const port = await server.start()
+
+    const live = JSON.stringify({
+      model: 'seagull-relay',
+      messages: [
+        { role: 'user', content: 'same task' },
+        { role: 'assistant', content: 'ok' },
+        { role: 'user', content: 'more' },
+      ],
+    })
+    const restarted = JSON.stringify({ model: 'seagull-relay', messages: [{ role: 'user', content: 'same task' }] })
+    for (const body of [live, restarted]) {
+      await fetch(`http://127.0.0.1:${port}/v1/bots/agent-bot-C/messages`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer sk-rock-test' },
+        body,
+      })
+    }
+
+    const ids = onForward.mock.calls.map(call => (call[0] as RelayForwardLog).rockSessionId)
+    expect(ids[0]).toMatch(/^relay-[0-9a-f]{16}-0$/)
+    expect(ids[1]).toMatch(/^relay-[0-9a-f]{16}-1$/)
+    expect(ids[0]).not.toBe(ids[1])
+  })
+
+  it('includes the request model in the fingerprint', async () => {
+    const onForward = vi.fn()
+    const forward = vi.fn().mockResolvedValue(sseResponse())
+    const server = relay({ forward, onForward })
+    servers.push(server)
+    const port = await server.start()
+
+    for (const model of ['seagull-relay', 'other-model']) {
+      await fetch(`http://127.0.0.1:${port}/v1/bots/agent-bot-C/messages`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer sk-rock-test' },
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: 'same task' }] }),
+      })
+    }
+
+    const ids = onForward.mock.calls.map(call => (call[0] as RelayForwardLog).rockSessionId)
+    expect(ids[0]).not.toBe(ids[1])
   })
 })
 
