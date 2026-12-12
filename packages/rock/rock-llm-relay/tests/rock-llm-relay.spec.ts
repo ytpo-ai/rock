@@ -441,6 +441,73 @@ describe('RockLlmRelay', () => {
     const ids = onForward.mock.calls.map(call => (call[0] as RelayForwardLog).rockSessionId)
     expect(ids[0]).not.toBe(ids[1])
   })
+
+  it('matches by the first assistant reply even when the message count drops', async () => {
+    const onForward = vi.fn()
+    const forward = vi.fn().mockResolvedValue(sseResponse())
+    const server = relay({ forward, onForward })
+    servers.push(server)
+    const port = await server.start()
+
+    const bodies = [
+      JSON.stringify({ model: 'seagull-relay', messages: [{ role: 'user', content: 'same task' }] }),
+      JSON.stringify({
+        model: 'seagull-relay',
+        messages: [
+          { role: 'user', content: 'same task' },
+          { role: 'assistant', content: 'answer-A' },
+          { role: 'user', content: 'more' },
+          { role: 'assistant', content: 'answer-B' },
+          { role: 'user', content: 'more' },
+        ],
+      }),
+      // Compaction drops the message count, but the first assistant reply is unchanged.
+      JSON.stringify({
+        model: 'seagull-relay',
+        messages: [
+          { role: 'user', content: 'same task' },
+          { role: 'assistant', content: 'answer-A' },
+          { role: 'user', content: 'summary' },
+        ],
+      }),
+    ]
+    for (const body of bodies) {
+      await fetch(`http://127.0.0.1:${port}/v1/bots/agent-bot-C/messages`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer sk-rock-test' },
+        body,
+      })
+    }
+
+    const ids = onForward.mock.calls.map(call => (call[0] as RelayForwardLog).rockSessionId)
+    expect(ids[0]).toMatch(/^relay-[0-9a-f]{16}-0$/)
+    expect(ids[1]).toBe(ids[0])
+    expect(ids[2]).toBe(ids[0])
+  })
+
+  it('records the first assistant reply hash in the forward log', async () => {
+    const onForward = vi.fn()
+    const forward = vi.fn().mockResolvedValue(sseResponse())
+    const server = relay({ forward, onForward })
+    servers.push(server)
+    const port = await server.start()
+
+    await fetch(`http://127.0.0.1:${port}/v1/bots/agent-bot-C/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer sk-rock-test' },
+      body: JSON.stringify({
+        model: 'seagull-relay',
+        messages: [
+          { role: 'user', content: 'same task' },
+          { role: 'assistant', content: 'the first answer' },
+          { role: 'user', content: 'more' },
+        ],
+      }),
+    })
+
+    const log = onForward.mock.calls[0]![0] as RelayForwardLog
+    expect(log.replyHash).toMatch(/^[0-9a-f]{64}$/)
+  })
 })
 
 describe('enrichForwardLog', () => {
