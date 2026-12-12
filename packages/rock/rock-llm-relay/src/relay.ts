@@ -28,6 +28,13 @@ const SESSION_HEADER_NAMES = [
 ] as const
 
 /**
+ * One completed response adds one assistant message, so a request that loses to
+ * the last observed request count cannot be the same conversation continuing.
+ * The relay streams the response without parsing it, so this stays an estimate.
+ */
+const RESPONSE_MESSAGE_ESTIMATE = 1
+
+/**
  * Strip a redundant `/v1` prefix before a known protocol suffix. The Anthropic
  * SDK requests `{baseURL}/v1/messages`, so a caller whose base_url already ends
  * in `/v1/bots/{agentBotId}` produces the suffix `/v1/messages`; canonicalize it
@@ -158,10 +165,11 @@ export class RockLlmRelay {
   }
 
   /**
-   * Map a request-content fingerprint to a derived session id. A lower message
-   * count than the live session's watermark means the same first message started
-   * a new conversation, so it mints a new generation id; otherwise the live
-   * session is reused. The id is `relay-<hash prefix>-<generation>`.
+   * Map a request-content fingerprint to a derived session id. The watermark
+   * counts the last request's messages plus the assistant message its response
+   * added; a request below that watermark means the same first message started a
+   * new conversation, so it mints a new generation id. The id is
+   * `relay-<hash prefix>-<generation>`.
    * @param fingerprint - sha256 of the first user message plus the request model.
    * @param messageCount - number of messages/input items in this request.
    * @returns the derived session id for this request.
@@ -172,7 +180,7 @@ export class RockLlmRelay {
     if (messageCount < cached.maxMessageCount) {
       return this.startDerivedSession(fingerprint, cached.generation + 1, messageCount)
     }
-    cached.maxMessageCount = messageCount
+    cached.maxMessageCount = messageCount + RESPONSE_MESSAGE_ESTIMATE
     return cached.sessionId
   }
 
@@ -182,7 +190,7 @@ export class RockLlmRelay {
     this.derivedSessions.set(fingerprint, {
       sessionId,
       generation,
-      maxMessageCount: messageCount,
+      maxMessageCount: messageCount + RESPONSE_MESSAGE_ESTIMATE,
       createdAt: Date.now(),
     })
     if (this.derivedSessions.size > RockLlmRelay.MAX_DERIVED_SESSIONS) {
