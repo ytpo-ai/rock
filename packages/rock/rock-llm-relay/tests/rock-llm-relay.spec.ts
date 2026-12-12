@@ -3,6 +3,9 @@ import { RockLlmRelay } from '../src/relay.ts'
 import { enrichForwardLog } from '../src/index.ts'
 import type { RelayForwardLog } from '../src/types.ts'
 
+/** Derived relay session id format: `rock-relay-{UUID}`. */
+const DERIVED_ID = /^rock-relay-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
 function relay(overrides: Partial<ConstructorParameters<typeof RockLlmRelay>[0]> = {}): RockLlmRelay {
   return new RockLlmRelay({
     host: '127.0.0.1',
@@ -291,7 +294,7 @@ describe('RockLlmRelay', () => {
     })
 
     const log = onForward.mock.calls[0]![0] as RelayForwardLog
-    expect(log.rockSessionId).toMatch(/^relay-[0-9a-f]{16}-\d+$/)
+    expect(log.rockSessionId).toMatch(DERIVED_ID)
 
     const [, init] = forward.mock.calls[0]! as [string, RequestInit]
     expect((init.headers as Headers).get('x-rock-session-id')).toBe(log.rockSessionId)
@@ -325,7 +328,7 @@ describe('RockLlmRelay', () => {
     }
 
     const ids = onForward.mock.calls.map(call => (call[0] as RelayForwardLog).rockSessionId)
-    expect(ids[0]).toMatch(/^relay-[0-9a-f]{16}-\d+$/)
+    expect(ids[0]).toMatch(DERIVED_ID)
     expect(ids[1]).toBe(ids[0])
   })
 
@@ -346,8 +349,8 @@ describe('RockLlmRelay', () => {
     }
 
     const ids = onForward.mock.calls.map(call => (call[0] as RelayForwardLog).rockSessionId)
-    expect(ids[0]).toMatch(/^relay-[0-9a-f]{16}-0$/)
-    expect(ids[1]).toMatch(/^relay-[0-9a-f]{16}-1$/)
+    expect(ids[0]).toMatch(DERIVED_ID)
+    expect(ids[1]).toMatch(DERIVED_ID)
     expect(ids[0]).not.toBe(ids[1])
   })
 
@@ -418,8 +421,8 @@ describe('RockLlmRelay', () => {
     }
 
     const ids = onForward.mock.calls.map(call => (call[0] as RelayForwardLog).rockSessionId)
-    expect(ids[0]).toMatch(/^relay-[0-9a-f]{16}-0$/)
-    expect(ids[1]).toMatch(/^relay-[0-9a-f]{16}-1$/)
+    expect(ids[0]).toMatch(DERIVED_ID)
+    expect(ids[1]).toMatch(DERIVED_ID)
     expect(ids[0]).not.toBe(ids[1])
   })
 
@@ -480,7 +483,7 @@ describe('RockLlmRelay', () => {
     }
 
     const ids = onForward.mock.calls.map(call => (call[0] as RelayForwardLog).rockSessionId)
-    expect(ids[0]).toMatch(/^relay-[0-9a-f]{16}-0$/)
+    expect(ids[0]).toMatch(DERIVED_ID)
     expect(ids[1]).toBe(ids[0])
     expect(ids[2]).toBe(ids[0])
   })

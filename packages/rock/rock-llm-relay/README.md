@@ -39,7 +39,7 @@ Rock ConnectorClient 的 LLM 内网转发端点（D-034）。外部工具（Code
 - 路由：`POST /v1/bots/{agentBotId}/chat/completions`（`{agentBotId}` 来自 base_url 路径）。
 - 注入 header：`x-seagull-agent-bot-id` / `x-seagull-employee-id`（查 seagull-identity 认领）/ `x-seagull-connector-client-id` / `x-seagull-relayed: true`。
 - **会话头透传**：入站 `x-rock-session-id`（Rock/DSH 会话 id）/ `x-session-id` / `x-conversation-id`（外部工具会话 id）原样转发到云端，供 Seagull 按会话归并 LLM 调用。
-- **请求指纹兜底**：执行器未携带任何会话头时，relay 用「首条 user message + 请求模型」的 sha256 作为会话指纹，派生会话 id（`relay-<hash 前16位>-<generation>`）并缓存「指纹 → 会话 id」，转发时注入 `x-rock-session-id`。同一会话的首条 message/模型不变 → hash 稳定 → 云端 `llm_logs` 可按会话归并。
+- **请求指纹兜底**：执行器未携带任何会话头时，relay 用「首条 user message + 请求模型」的 sha256 作为会话指纹，派生会话 id（`rock-relay-{UUID}`）并缓存「指纹 → 会话 id」，转发时注入 `x-rock-session-id`。同一会话的首条 message/模型不变 → hash 稳定 → 云端 `llm_logs` 可按会话归并。
 - **首条回复二级匹配**：请求历史里带了首条 assistant 回复后，relay 用该回复的 sha256 做二级 key，按「首条消息+模型 hash + 首条回复 hash」匹配；首条回复是概率性的，两个同输入会话几乎不会相同，所以有回复后不再依赖消息数。
 - **新会话判别（尚无回复时）**：会话还没有回复时，按水位 = 最近请求消息数 + 响应新增的 assistant 消息（relay 不解析响应，按 1 条估算）；消息数低于水位说明相同输入起了新会话，`generation + 1` 换新 id。限制：上下文压缩导致消息数回落时会被误判为新会话（有首条回复后由回复 hash 兜住）。
 - **模型强制**：无论入站请求体里的 `model` 是什么，转发前都替换为 `seagull-relay`，使 Seagull 始终按 bot 绑定模型路由，忽略外部工具传入的模型（不触发 `allowOverride`）。

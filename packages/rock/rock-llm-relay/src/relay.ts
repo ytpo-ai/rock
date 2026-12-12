@@ -6,7 +6,7 @@
  *
  * @module @ytpo-ai/rock-llm-relay/relay
  */
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { PROVENANCE_HEADERS, type RelayRoute, type RockLlmRelayOptions } from './types.ts'
 
@@ -204,11 +204,8 @@ export class RockLlmRelay {
   /** Mint and cache one derived session for a fingerprint. */
   private startDerivedSession(fingerprint: string, replyHash: string | undefined, messageCount: number): string {
     const sessions = this.derivedSessions.get(fingerprint) ?? []
-    const last = sessions[sessions.length - 1]
-    const generation = last === undefined ? 0 : last.generation + 1
     const session: DerivedSession = {
-      sessionId: `relay-${fingerprint.slice(0, 16)}-${generation}`,
-      generation,
+      sessionId: `rock-relay-${randomUUID()}`,
       ...(replyHash === undefined ? {} : { replyHash }),
       maxMessageCount: messageCount + RESPONSE_MESSAGE_ESTIMATE,
       createdAt: Date.now(),
@@ -368,7 +365,6 @@ interface SessionIds {
 /** Cache entry for one fingerprint-derived session. */
 interface DerivedSession {
   sessionId: string
-  generation: number
   /** 首条 assistant 回复的 sha256；有值后按 (fingerprint, replyHash) 匹配。 */
   replyHash?: string
   maxMessageCount: number
