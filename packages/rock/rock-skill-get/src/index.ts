@@ -39,7 +39,9 @@ export async function apply(ctx: Context, _config: Config): Promise<void> {
           content: { type: 'string', required: true },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: `Loaded skill "${value.slug}"` }],
+      render: (_args, value) => [
+        { type: 'text', text: `Loaded skill "${value.name || value.slug}"\n\n${value.content}` },
+      ],
     },
     async execute(args) {
       const record = (ctx.get('rockOnboarding') as {
