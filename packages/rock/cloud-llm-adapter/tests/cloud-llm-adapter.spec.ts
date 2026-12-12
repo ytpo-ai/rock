@@ -72,6 +72,7 @@ function options(overrides: Partial<GenerateOptions> = {}): GenerateOptions {
 describe('CloudLlmAdapter', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
   })
 
   it('streams text, usage, and a stop finish from an OpenAI SSE response', async () => {
@@ -203,6 +204,65 @@ describe('CloudLlmAdapter', () => {
 
     const [url] = fetchMock.mock.calls[0]! as [string, RequestInit]
     expect(url).toBe('http://127.0.0.1:3100/v1/bots/69b63932c694637f7b9f5900/chat/completions')
+  })
+
+  it('stamps x-rock-session-id from the harness sessionId on a relay route without a parent session id', async () => {
+    vi.stubEnv('DSH_PARENT_SESSION_ID', undefined)
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse([
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}',
+    ]))
+    vi.stubGlobal('fetch', fetchMock)
+    const relayAdapter = new CloudLlmAdapter({
+      providers: {
+        'seagull-cloud': { baseUrl: 'http://cloud.test', defaultModel: 'seagull-relay', relay: true },
+      },
+      resolveConnectorKey: () => 'sk-connector-test',
+    })
+
+    for await (const _ of relayAdapter.stream(options({ agentId: '69b63932c694637f7b9f5900', sessionId: 'bot-test-123' as never }))) { /* drain */ }
+
+    const [, init] = fetchMock.mock.calls[0]! as [string, RequestInit]
+    expect(String((init.headers as Headers).get('x-rock-session-id'))).toBe('bot-test-123')
+    expect(requestBody(init).sessionId).toBe('bot-test-123')
+  })
+
+  it('prefers DSH_PARENT_SESSION_ID over the harness sessionId for x-rock-session-id', async () => {
+    vi.stubEnv('DSH_PARENT_SESSION_ID', 'parent-session-1')
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse([
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}',
+    ]))
+    vi.stubGlobal('fetch', fetchMock)
+    const relayAdapter = new CloudLlmAdapter({
+      providers: {
+        'seagull-cloud': { baseUrl: 'http://cloud.test', defaultModel: 'seagull-relay', relay: true },
+      },
+      resolveConnectorKey: () => 'sk-connector-test',
+    })
+
+    for await (const _ of relayAdapter.stream(options({ agentId: '69b63932c694637f7b9f5900', sessionId: 'bot-test-123' as never }))) { /* drain */ }
+
+    const [, init] = fetchMock.mock.calls[0]! as [string, RequestInit]
+    expect(String((init.headers as Headers).get('x-rock-session-id'))).toBe('parent-session-1')
+  })
+
+  it('omits x-rock-session-id on a relay route when neither a parent session id nor a sessionId is available', async () => {
+    vi.stubEnv('DSH_PARENT_SESSION_ID', undefined)
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse([
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}',
+    ]))
+    vi.stubGlobal('fetch', fetchMock)
+    const relayAdapter = new CloudLlmAdapter({
+      providers: {
+        'seagull-cloud': { baseUrl: 'http://cloud.test', defaultModel: 'seagull-relay', relay: true },
+      },
+      resolveConnectorKey: () => 'sk-connector-test',
+    })
+
+    for await (const _ of relayAdapter.stream(options({ agentId: '69b63932c694637f7b9f5900' }))) { /* drain */ }
+
+    const [, init] = fetchMock.mock.calls[0]! as [string, RequestInit]
+    expect((init.headers as Headers).get('x-rock-session-id')).toBeNull()
+    expect(requestBody(init).sessionId).toBeUndefined()
   })
 
   it('carries cache reads from OpenAI prompt_tokens_details as a disjoint bucket', async () => {
