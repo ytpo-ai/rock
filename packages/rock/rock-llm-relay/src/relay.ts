@@ -114,7 +114,7 @@ export class RockLlmRelay {
       const sessionIds = this.sessionIds(req, info.sessionId)
       let upstream: Response
       try {
-        upstream = await this.forward(route, info.mappedBody, this.sessionHeaders(req))
+        upstream = await this.forward(route, info.mappedBody, this.sessionHeaders(req, info.sessionId))
       } catch (error) {
         this.record(route, info, sessionIds, startedAt, undefined, diagnosticOf(error))
         this.writeJson(res, 502, { error: { message: diagnosticOf(error) } })
@@ -172,8 +172,10 @@ export class RockLlmRelay {
       const value = req.headers[name]
       return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
     }
-    const rockSessionId = header(PROVENANCE_HEADERS.sessionId) ?? bodySessionId
-    const toolSessionId = header('x-session-id') ?? header('x-conversation-id')
+    // Rock/父会话 id 只认 `x-rock-session-id` header（外部执行器通常不携带）。
+    const rockSessionId = header(PROVENANCE_HEADERS.sessionId)
+    // 工具/外部执行器会话 id：header 优先，body.sessionId 兜底（DSH/Codex/OpenCode 常只带 body.sessionId）。
+    const toolSessionId = header('x-session-id') ?? header('x-conversation-id') ?? bodySessionId
     return {
       ...(rockSessionId === undefined ? {} : { rockSessionId }),
       ...(toolSessionId === undefined ? {} : { toolSessionId }),
@@ -181,11 +183,16 @@ export class RockLlmRelay {
   }
 
   /** Extract the inbound session headers to forward verbatim to the cloud Proxy. */
-  private sessionHeaders(req: IncomingMessage): Record<string, string> {
+  private sessionHeaders(req: IncomingMessage, bodySessionId?: string): Record<string, string> {
     const out: Record<string, string> = {}
     for (const name of SESSION_HEADER_NAMES) {
       const value = req.headers[name]
       if (typeof value === 'string' && value.trim() !== '') out[name] = value.trim()
+    }
+    // 兜底：外部执行器常只带 body.sessionId（不带 x-session-id header），
+    // 把它填进 x-session-id，让云端 llm-proxy 能承接工具会话 id 归并 session。
+    if (out['x-session-id'] === undefined && bodySessionId !== undefined && bodySessionId !== '') {
+      out['x-session-id'] = bodySessionId
     }
     return out
   }

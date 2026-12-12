@@ -237,9 +237,10 @@ describe('RockLlmRelay', () => {
     expect(forwarded.get('x-session-id')).toBe('tool-session-456')
   })
 
-  it('falls back to the body sessionId for rockSessionId', async () => {
+  it('falls back to the body sessionId as the tool session id and forwards x-session-id', async () => {
     const onForward = vi.fn()
-    const server = relay({ forward: vi.fn().mockResolvedValue(sseResponse()), onForward })
+    const forward = vi.fn().mockResolvedValue(sseResponse())
+    const server = relay({ forward, onForward })
     servers.push(server)
     const port = await server.start()
 
@@ -250,8 +251,13 @@ describe('RockLlmRelay', () => {
     })
 
     const log = onForward.mock.calls[0]![0] as RelayForwardLog
-    expect(log.rockSessionId).toBe('bot-test-789')
-    expect(log.toolSessionId).toBeUndefined()
+    expect(log.rockSessionId).toBeUndefined()
+    expect(log.toolSessionId).toBe('bot-test-789')
+
+    const [, init] = forward.mock.calls[0]! as [string, RequestInit]
+    const forwarded = init.headers as Headers
+    expect(forwarded.get('x-rock-session-id')).toBeNull()
+    expect(forwarded.get('x-session-id')).toBe('bot-test-789')
   })
 
   it('records a forward failure with an error diagnostic', async () => {
