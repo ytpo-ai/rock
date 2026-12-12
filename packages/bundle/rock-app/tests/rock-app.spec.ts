@@ -58,6 +58,24 @@ describe('dsh-rock-app bundle', () => {
     expect(rows.filter(row => row.id === 'tool-subagent')).toHaveLength(0)
   })
 
+  it('mounts rock-workspace before the plugins that read its data dir during apply', () => {
+    const ids = rows.map(row => row.id)
+    const workspaceIndex = ids.indexOf('rock-workspace')
+    expect(workspaceIndex).toBeGreaterThanOrEqual(0)
+    // These plugins resolve `ctx.get('rockWorkspace').rockDataDir()` in `apply`,
+    // so the service must already be provided when they mount.
+    for (const dependent of [
+      'llm-cloud',
+      'llm-relay',
+      'seagull-identity',
+      'gateway-reporter',
+      'rock-bot-manager',
+      'rock-tool-inventory',
+    ]) {
+      expect(ids.indexOf(dependent), `${dependent} must mount after rock-workspace`).toBeGreaterThan(workspaceIndex)
+    }
+  })
+
   it('mounts one thin-relay preset per execution backend', () => {
     const presets = rows
       .filter(row => row.name === '@deepseek-ai/dsh-agent-preset')

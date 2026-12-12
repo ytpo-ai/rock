@@ -119,6 +119,16 @@
     credentialOnboarding: false
 
 - insert:
+    # ── rock-workspace: local employee workspace root (mounted first) ──
+    # The other Rock plugins resolve their runtime-data files (`.rock/*.jsonl`,
+    # `*.json`) through `ctx.get('rockWorkspace').rockDataDir()` during `apply`,
+    # so the workspace service must be mounted before them.
+    - id: rock-workspace
+      name: '@ytpo-ai/rock-workspace'
+      config:
+        workspacePath: !!js "process.env.ROCK_WORKSPACE_PATH || undefined"
+        defaultRoot: !!js "process.env.ROCK_WORKSPACE_ROOT || '~/Documents/SeagullWorkspace'"
+
     # ── codex + DSH subagent providers ──
     # Each delegation spawns one unattended backend in the parent workspace. The
     # delegation tool itself lives in each per-tool thin-relay preset (isolated),
@@ -240,13 +250,6 @@
     # ── rock-tool-inventory: read-only installed-tool probes ──
     - id: rock-tool-inventory
       name: '@ytpo-ai/rock-tool-inventory'
-
-    # ── rock-workspace: local employee workspace root for the task archive ──
-    - id: rock-workspace
-      name: '@ytpo-ai/rock-workspace'
-      config:
-        workspacePath: !!js "process.env.ROCK_WORKSPACE_PATH || undefined"
-        defaultRoot: !!js "process.env.ROCK_WORKSPACE_ROOT || '~/Documents/SeagullWorkspace'"
 
     # ── rock-tasks: overview + task-management panels over the task queue ──
     - id: rock-tasks
