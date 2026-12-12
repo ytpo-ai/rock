@@ -6,7 +6,7 @@
  *
  * @module @ytpo-ai/rock-gateway-reporter/m3
  */
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { AssistantMessage, SessionEvent, ToolResultMessage } from '@deepseek-ai/dsh-session'
 
 /** One M3-mapped event: a stable type plus a JSON payload. */
 export interface M3Event {
@@ -21,6 +21,32 @@ function safeJsonParse(raw: string): unknown {
   } catch {
     return raw
   }
+}
+
+/** Extract visible text / reasoning / tool calls from an assistant message's content blocks. */
+function assistantMessageContent(message: AssistantMessage): {
+  text: string
+  reasoning: string
+  toolCalls: Array<{ id?: string; name: string; arguments?: string }>
+} {
+  let text = ''
+  let reasoning = ''
+  const toolCalls: Array<{ id?: string; name: string; arguments?: string }> = []
+  for (const block of message.content) {
+    if (block.type === 'text') text += block.text
+    else if (block.type === 'reasoning') reasoning += block.text
+    else if (block.type === 'tool-call') toolCalls.push({ id: String(block.id), name: block.name, arguments: block.arguments })
+  }
+  return { text, reasoning, toolCalls }
+}
+
+/** Flatten a tool result message's visible text blocks. */
+function toolResultContent(message: ToolResultMessage): string {
+  let text = ''
+  for (const block of message.content) {
+    if (block.type === 'text') text += block.text
+  }
+  return text
 }
 
 /** Map one harness session event to its M3 outbound form. */
@@ -43,6 +69,7 @@ export function mapToM3(event: SessionEvent): M3Event {
           ok: event.data.message.isError !== true,
           ...event.data.error?.reason === undefined ? {} : { error: event.data.error.reason },
           stepId: event.data.step,
+          content: toolResultContent(event.data.message),
         },
       }
     case 'assistant/message': {
@@ -56,6 +83,11 @@ export function mapToM3(event: SessionEvent): M3Event {
           ...usage.cacheReadTokens === undefined ? {} : { cacheRead: usage.cacheReadTokens },
         }
       }
+      // 保留助手正文 / 思考 / 工具调用，避免云端落库 content 为空。
+      const content = assistantMessageContent(event.data.message)
+      if (content.text) payload.content = content.text
+      if (content.reasoning) payload.reasoning = content.reasoning
+      if (content.toolCalls.length > 0) payload.toolCalls = content.toolCalls
       return { type: 'llm.usage', payload }
     }
     case 'step/start':

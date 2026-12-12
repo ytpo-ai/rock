@@ -14,14 +14,20 @@ describe('mapToM3', () => {
     expect(mapped.payload).toMatchObject({ toolId: 'bash', stepId: 1, args: { cmd: 'ls' } })
   })
 
-  it('maps tool/result to tool.result with ok flag', () => {
+  it('maps tool/result to tool.result with ok flag and content', () => {
     const mapped = mapToM3(event('tool/result', {
       turn: 1,
       step: 1,
-      message: { role: 'tool', toolCallId: 'call-1', isError: false, content: [], source: { kind: 'tool', callId: 'call-1' } },
+      message: {
+        role: 'tool',
+        toolCallId: 'call-1',
+        isError: false,
+        content: [{ type: 'text', text: 'file list...' }],
+        source: { kind: 'tool', callId: 'call-1' },
+      },
     }))
     expect(mapped.type).toBe('tool.result')
-    expect(mapped.payload).toMatchObject({ toolId: 'call-1', ok: true, stepId: 1 })
+    expect(mapped.payload).toMatchObject({ toolId: 'call-1', ok: true, stepId: 1, content: 'file list...' })
   })
 
   it('maps assistant/message usage to llm.usage tokens', () => {
@@ -34,6 +40,41 @@ describe('mapToM3', () => {
     }))
     expect(mapped.type).toBe('llm.usage')
     expect(mapped.payload.tokens).toMatchObject({ input: 10, output: 5, reasoning: 2 })
+  })
+
+  it('preserves assistant reasoning and tool-call content', () => {
+    const mapped = mapToM3(event('assistant/message', {
+      turn: 1,
+      step: 1,
+      message: {
+        role: 'assistant',
+        content: [
+          { type: 'reasoning', text: 'let me think' },
+          { type: 'tool-call', id: 'call-1', name: 'bash', arguments: '{"cmd":"ls"}' },
+        ],
+        source: { kind: 'model', provider: 'p', model: 'm' },
+      },
+      stream: [],
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+    }))
+    expect(mapped.payload.content).toBeUndefined()
+    expect(mapped.payload.reasoning).toBe('let me think')
+    expect(mapped.payload.toolCalls).toEqual([{ id: 'call-1', name: 'bash', arguments: '{"cmd":"ls"}' }])
+  })
+
+  it('preserves assistant visible text content', () => {
+    const mapped = mapToM3(event('assistant/message', {
+      turn: 1,
+      step: 1,
+      message: {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'hello' }],
+        source: { kind: 'model', provider: 'p', model: 'm' },
+      },
+      stream: [],
+      usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 },
+    }))
+    expect(mapped.payload.content).toBe('hello')
   })
 
   it('maps step/start and turn/end', () => {
