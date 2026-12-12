@@ -12,14 +12,15 @@ Rock ConnectorClient 的 LLM adapter：把 Harness LLM seam（`ctx.llm`）的模
   config:
     providers:
       seagull-cloud:
-        baseUrl: http://127.0.0.1:3000
-        apiKey: sk-agent-xxxx
+        baseUrl: http://127.0.0.1:3100
         defaultModel: seagull-relay
+        # relay 默认 true：connector-key + /v1/bots/{agentId}，走云端 Proxy 留 llm_logs
       deepseek:
         baseUrl: https://api.deepseek.com
         apiKey: sk-deepseek-xxxx
         models: [deepseek-chat, deepseek-reasoner]
         defaultModel: deepseek-chat
+        relay: false   # 官方 API 直连，绕过云端 Proxy
 ```
 
 ## 请求日志
@@ -57,6 +58,7 @@ Rock ConnectorClient 的 LLM adapter：把 Harness LLM seam（`ctx.llm`）的模
 | `name` | provider id | 显示名 |
 | `models` | — | 目录展示的模型 id 列表；缺省回退 `defaultModel` 单条 |
 | `defaultModel` | `rock-model` | 目录/缺省请求使用的占位模型 id |
+| `relay` | `true` | 是否走云端 Seagull LLM Proxy（connector-key + `/v1/bots/{agentId}`）；官方 API 直连需显式 `false` |
 
 ## 实现
 

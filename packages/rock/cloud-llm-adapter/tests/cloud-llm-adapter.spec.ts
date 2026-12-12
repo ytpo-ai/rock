@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { RotatingJsonlLog } from '@ytpo-ai/rock-log-store'
 import { CloudLlmAdapter } from '../src/adapter.ts'
-import { enrichRequestLog, RockLlmAdapterService } from '../src/index.ts'
+import { Config, enrichRequestLog, RockLlmAdapterService } from '../src/index.ts'
 import type { LlmRequestLog } from '../src/types.ts'
 
 /** Build an OpenAI-style SSE body whose chunks carry the given deltas. */
@@ -469,6 +469,18 @@ describe('enrichRequestLog', () => {
       getAssistants: () => [],
       toolBindingOf: () => 'codex',
     })).toBe(unnamed)
+  })
+})
+
+describe('provider route relay default', () => {
+  it('defaults relay to true (routes through the cloud Proxy)', () => {
+    const parsed = Config({ logPath: '/tmp/logs.jsonl', providers: { 'seagull-cloud': { baseUrl: 'http://cloud.test' } } })
+    expect(parsed.providers?.['seagull-cloud']?.relay).toBe(true)
+  })
+
+  it('keeps relay false when an official-API provider opts out', () => {
+    const parsed = Config({ logPath: '/tmp/logs.jsonl', providers: { deepseek: { baseUrl: 'https://api.deepseek.test', relay: false } } })
+    expect(parsed.providers?.deepseek?.relay).toBe(false)
   })
 })
 

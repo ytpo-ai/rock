@@ -5,6 +5,11 @@
  * OpenAI / Qwen / ...) directly, while `seagull-cloud` remains one configured
  * route among them.
  *
+ * A provider route is **relay by default** (`relay: true`): it forwards to the
+ * Seagull cloud LLM Proxy via connector-key auth + `/v1/bots/{agentId}` URL,
+ * which is what leaves a cloud-side `llm_logs` trace. Official-API providers
+ * opt out with `relay: false` to go direct (no cloud trace).
+ *
  * Every finished request is recorded to a local rotating JSONL log and exposed
  * through `ctx.rockLlmAdapter`, so the Rock console can page the adapter's own
  * request history independently of the loopback relay's forward log.
@@ -15,12 +20,14 @@
  *   config:
  *     providers:
  *       seagull-cloud:
- *         baseUrl: http://127.0.0.1:3000
- *         apiKey: sk-agent-xxxx
+ *         baseUrl: http://127.0.0.1:3100
+ *         defaultModel: seagull-relay
+ *         # relay defaults to true: connector-key + /v1/bots/{agentId}
  *       deepseek:
  *         baseUrl: https://api.deepseek.com
  *         apiKey: sk-deepseek-xxxx
  *         models: [deepseek-chat, deepseek-reasoner]
+ *         relay: false   # official API: direct, bypasses the cloud Proxy
  * ```
  *
  * @module @ytpo-ai/rock-cloud-llm-adapter
@@ -51,7 +58,7 @@ export interface ProviderConfig {
   models?: string[]
   /** Placeholder model id for catalog and omitted-request fallback. */
   defaultModel?: string
-  /** Rock-relayed route: connector-key auth + `/v1/bots/{agentId}` scoped URL. */
+  /** Rock-relayed route: connector-key auth + `/v1/bots/{agentId}` scoped URL. Defaults to `true`. */
   relay?: boolean
 }
 
@@ -69,7 +76,7 @@ const providerSchema = z.object({
   name: z.string().default(''),
   models: z.array(z.string().min(1)).default([]),
   defaultModel: z.string().min(1).default(DEFAULT_MODEL),
-  relay: z.boolean().default(false),
+  relay: z.boolean().default(true),
 })
 
 export const Config: z<Config> = z.object({
