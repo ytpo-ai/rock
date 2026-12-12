@@ -42,6 +42,10 @@ const WIRE_PROTOCOL_PATH: Readonly<Record<WireProtocol, string>> = {
 /** Session header stamped on relayed requests so the cloud groups calls under the DSH session id. */
 const ROCK_SESSION_ID_HEADER = 'x-rock-session-id'
 
+/** LLM 来源溯源 header：区分 cloud-llm-adapter（委派器）与 rock-llm-relay（外部执行器中继）。 */
+const ROCK_LLM_SOURCE_HEADER = 'x-rock-llm-source'
+const ROCK_LLM_SOURCE_ADAPTER = 'llm-adapter'
+
 /** Environment variable the parent subagent injects carrying the delegator's DSH session id. */
 const PARENT_SESSION_ID_ENV = 'DSH_PARENT_SESSION_ID'
 
@@ -528,6 +532,8 @@ export class CloudLlmAdapter extends LlmAdapter {
       // Prefer the parent-injected Rock session id, else the harness's own DSH session id.
       const rockSessionId = process.env[PARENT_SESSION_ID_ENV] ?? (options.sessionId === undefined ? undefined : String(options.sessionId))
       if (rockSessionId !== undefined && rockSessionId !== '') headers.set(ROCK_SESSION_ID_HEADER, rockSessionId)
+      // 溯源：委派器自身 LLM 调用（区别于 rock-llm-relay 的外部执行器中继）。
+      headers.set(ROCK_LLM_SOURCE_HEADER, ROCK_LLM_SOURCE_ADAPTER)
     }
     if (apiKey !== undefined && apiKey !== '') headers.set('authorization', `Bearer ${apiKey}`)
 

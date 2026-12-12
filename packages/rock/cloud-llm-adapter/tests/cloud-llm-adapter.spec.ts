@@ -223,6 +223,7 @@ describe('CloudLlmAdapter', () => {
 
     const [, init] = fetchMock.mock.calls[0]! as [string, RequestInit]
     expect(String((init.headers as Headers).get('x-rock-session-id'))).toBe('bot-test-123')
+    expect(String((init.headers as Headers).get('x-rock-llm-source'))).toBe('llm-adapter')
     expect(requestBody(init).sessionId).toBe('bot-test-123')
   })
 

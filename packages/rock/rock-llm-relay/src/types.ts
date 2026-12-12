@@ -10,6 +10,7 @@ export const PROVENANCE_HEADERS = {
   connectorClientId: 'x-seagull-connector-client-id',
   relayed: 'x-seagull-relayed',
   sessionId: 'x-rock-session-id',
+  llmSource: 'x-rock-llm-source',
 } as const
 
 /** Resolved configuration for the relay server. */

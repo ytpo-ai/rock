@@ -60,6 +60,7 @@ describe('RockLlmRelay', () => {
     expect(headers.get('x-seagull-employee-id')).toBe('employee-a')
     expect(headers.get('x-seagull-connector-client-id')).toBe('rock-a')
     expect(headers.get('x-seagull-relayed')).toBe('true')
+    expect(headers.get('x-rock-llm-source')).toBe('llm-relay')
     expect(headers.get('authorization')).toBe('Bearer sk-connector-test')
   })
 

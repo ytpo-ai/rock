@@ -227,6 +227,7 @@ export class RockLlmRelay {
     headers.set(PROVENANCE_HEADERS.agentBotId, route.agentBotId)
     headers.set(PROVENANCE_HEADERS.connectorClientId, this.options.connectorClientId)
     headers.set(PROVENANCE_HEADERS.relayed, 'true')
+    headers.set(PROVENANCE_HEADERS.llmSource, 'llm-relay')
     const employeeId = this.options.resolveEmployeeId(route.agentBotId)
     if (employeeId !== undefined) headers.set(PROVENANCE_HEADERS.employeeId, employeeId)
     const connectorKey = this.options.resolveConnectorKey?.()
