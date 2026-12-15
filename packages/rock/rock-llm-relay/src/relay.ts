@@ -221,7 +221,12 @@ export class RockLlmRelay {
   }
 
   private async forward(route: RelayRoute, mappedBody: string, sessionHeaders: Record<string, string>): Promise<Response> {
-    const url = `${this.options.cloudBaseUrl.replace(/\/$/, '')}/v1/bots/${route.agentBotId}${route.pathSuffix}${route.query ?? ''}`
+    // A relayed request follows the employee's onboarding base URL at request
+    // time, so the LLM call lands on the same gateway the employee connected to.
+    // This mirrors `cloud-llm-adapter`'s `resolveBaseUrl`; an unresolved value
+    // falls back to the configured `cloudBaseUrl`.
+    const baseUrl = this.options.resolveCloudBaseUrl?.() ?? this.options.cloudBaseUrl
+    const url = `${baseUrl.replace(/\/$/, '')}/v1/bots/${route.agentBotId}${route.pathSuffix}${route.query ?? ''}`
     const headers = new Headers()
     headers.set('content-type', 'application/json')
     headers.set(PROVENANCE_HEADERS.agentBotId, route.agentBotId)

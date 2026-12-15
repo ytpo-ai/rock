@@ -23,6 +23,8 @@ export interface RockLlmRelayOptions {
   localKey: string
   /** Seagull cloud LLM Proxy origin; the relay appends `/v1/bots/{agentBotId}<path-suffix>`. */
   cloudBaseUrl: string
+  /** Resolve the cloud base URL at request time; undefined falls back to `cloudBaseUrl`. */
+  resolveCloudBaseUrl?: () => string | undefined
   /** Resolve the connector key presented as the cloud Bearer (D-034/REQ-013). */
   resolveConnectorKey?: () => string | undefined
   /** Rock instance identity stamped as `x-seagull-connector-client-id`. */
