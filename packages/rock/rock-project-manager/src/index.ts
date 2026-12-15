@@ -86,7 +86,7 @@ export default class RockProjectController extends TypertRemoteService {
 
   /** Fetch employee-visible projects and mirror them into the local workspace. */
   private async sync(): Promise<void> {
-    const url = this.config.projectsUrl
+    const url = this.resolveProjectsUrl()
     const employeeId = this.resolveEmployeeId()
     if (url === undefined || url.length === 0 || employeeId.length === 0) return
     try {
@@ -123,6 +123,14 @@ export default class RockProjectController extends TypertRemoteService {
     const record = onboarding?.getRecord()
     if (record?.employeeId) return record.employeeId
     return this.config.employeeId ?? ''
+  }
+
+  /** Resolve the projects endpoint URL, preferring the onboarding base URL over static config. */
+  private resolveProjectsUrl(): string {
+    const onboarding = this.ctx.get('rockOnboarding') as { getRecord(): { baseUrl: string } | null } | undefined
+    const baseUrl = onboarding?.getRecord()?.baseUrl
+    if (baseUrl) return `${baseUrl}/v1/connectors/gateway/projects`
+    return this.config.projectsUrl
   }
 }
 

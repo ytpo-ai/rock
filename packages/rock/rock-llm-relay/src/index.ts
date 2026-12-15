@@ -74,8 +74,13 @@ class RockLlmRelayService {
     private readonly host: string,
     private port: number,
     private readonly keyService: RelayKeyService,
-    private readonly logStore: RotatingJsonlLog<RelayForwardLog>,
+    private readonly store: () => RotatingJsonlLog<RelayForwardLog> | undefined,
   ) {}
+
+  /** The lazily-created log store, undefined before the workspace is ready. */
+  private get logStore(): RotatingJsonlLog<RelayForwardLog> | undefined {
+    return this.store()
+  }
 
   /** Record the actual bound port once the server is listening. */
   setPort(port: number): void {
@@ -94,22 +99,22 @@ class RockLlmRelayService {
 
   /** Recent relay forward logs, newest first. */
   recentLogs(): RelayForwardLog[] {
-    return this.logStore.recent()
+    return this.logStore?.recent() ?? []
   }
 
   /** Total persisted forward-log entries, optionally scoped to one agent bot. */
   logCount(botId?: string): Promise<number> {
-    return this.logStore.count(botId)
+    return this.logStore?.count(botId) ?? Promise.resolve(0)
   }
 
   /** One newest-first page of persisted forward logs; `offset` is a 0-based skip and `botId` narrows to one bot. */
   logPage(offset: number, limit: number, botId?: string): Promise<RelayForwardLog[]> {
-    return this.logStore.page(offset, limit, botId)
+    return this.logStore?.page(offset, limit, botId) ?? Promise.resolve([])
   }
 
   /** Distinct agent bot ids present in the persisted forward log, for the console's bot filter. */
   logBotIds(): Promise<string[]> {
-    return this.logStore.keys()
+    return this.logStore?.keys() ?? Promise.resolve([])
   }
 }
 
@@ -124,14 +129,24 @@ export function apply(ctx: Context, config: Config): void {
     })
   }
 
-  const logStore = new RotatingJsonlLog<RelayForwardLog>({
-    path: config.logPath ?? resolveRockDataFile(ctx, DEFAULT_LOG_FILE),
-    keyOf: log => log.agentBotId,
-    onError: (error: unknown) => {
-      ctx.logger.warn(`rock-llm-relay: failed to persist forward log: ${messageOf(error)}`)
-    },
-  })
-  void logStore.load()
+  // The forward log lives under `<workspace>/.rock`, so the store is created
+  // only once the workspace is initialized; forwards before that are dropped.
+  const workspace = ctx.get('rockWorkspace') as { onReady(listener: () => void): () => void } | undefined
+  let logStore: RotatingJsonlLog<RelayForwardLog> | undefined
+
+  ctx.effect(() => {
+    if (workspace === undefined) return () => {}
+    return workspace.onReady(() => {
+      logStore = new RotatingJsonlLog<RelayForwardLog>({
+        path: config.logPath ?? resolveRockDataFile(ctx, DEFAULT_LOG_FILE),
+        keyOf: log => log.agentBotId,
+        onError: (error: unknown) => {
+          ctx.logger.warn(`rock-llm-relay: failed to persist forward log: ${messageOf(error)}`)
+        },
+      })
+      void logStore.load()
+    })
+  }, 'rock-llm-relay: workspace-ready log store')
 
   const relay = new RockLlmRelay({
     host,
@@ -154,10 +169,10 @@ export function apply(ctx: Context, config: Config): void {
         .find(item => item.agentBotId === routeKey || item.no === routeKey)
       return ref?.agentBotId ?? routeKey
     },
-    onForward: (log) => { logStore.append(enrichForwardLog(log, ctx.get('seagullIdentity') as IdentityLike | undefined)) },
+    onForward: (log) => { logStore?.append(enrichForwardLog(log, ctx.get('seagullIdentity') as IdentityLike | undefined)) },
   })
 
-  const service = new RockLlmRelayService(host, port, keyService, logStore)
+  const service = new RockLlmRelayService(host, port, keyService, () => logStore)
   ctx.provide('rockLlmRelay', service)
 
   void relay.start().then((boundPort) => {

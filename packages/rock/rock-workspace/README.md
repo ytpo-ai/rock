@@ -9,9 +9,13 @@ kind: "package-reference"
 
 Owns the local employee workspace root used as the working directory for all Rock task sessions and as the root of the task archive tree. First use initializes a default root (`~/Documents/SeagullWorkspace`); the archive skeleton is `<root>/.tasks/` for tasks without a project and `<root>/projects/<projectId>/.tasks/` for project tasks. On load, legacy `tasks/` directories are migrated to `.tasks/` (idempotent, preserving history). The mirrored Seagull project list (id → name) persists beside the workspace state, and a per-workbench directory override per project persists in `project-dirs.json`.
 
+The runtime data directory `<root>/.rock` only exists after initialization: `rockDataDir()` throws before the workspace is set, so Rock plugins that persist runtime data must gate on `onReady()` and resolve their files once the workspace is ready. On initialization (and on load), any pre-onboarding runtime-data files left in the legacy repo-relative `../.rock` directory are moved into `<root>/.rock` (idempotent; the legacy `workspace.json` pointer is left in place).
+
 ## Use this package
 
 Mount it and read the service through `ctx.rockWorkspace` (or `ctx.get('rockWorkspace')`). Call `ensureInitialized()` during onboarding, `resolveTaskPath(taskId, projectId)` to locate a task's archive file, and `syncProjects(projects)` to mirror the cloud project list. Set a project's working directory with `setProjectDir(projectId, dir | null)`; `projectDir(projectId)` and `defaultProjectDir(projectId)` return the effective and default directories.
+
+Runtime-data consumers should check `isInitialized()` and register start-up work through `onReady(listener)` (returns a disposer): the listener runs immediately when the workspace is already initialized, or once `initialize()` is called. `rockDataDir()` returns `<root>/.rock` after initialization and throws before it.
 
 ```yaml
 - id: rock-workspace
@@ -34,3 +38,4 @@ Invisible to models: the service registers no tools, injects no prompts, and wri
 
 - Project directory removal is not performed by `syncProjects`; removed projects leave their directories and history in place.
 - The workspace root is auto-initialized to the default on first use; a settings UI to re-point it is not yet shipped.
+- `onReady()` listeners run once on the first initialization; re-pointing the workspace root later does not re-run them, so a re-point needs a restart for the runtime-data consumers to pick up the new root.

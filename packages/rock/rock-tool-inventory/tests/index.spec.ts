@@ -54,7 +54,10 @@ interface Booted {
 
 async function boot(connectionsPath: string): Promise<Booted> {
   const ctx = new Context()
-  ctx.provide('rockWorkspace', { rockDataDir: () => '/tmp/rock-data' })
+  ctx.provide('rockWorkspace', {
+    rockDataDir: () => '/tmp/rock-data',
+    onReady: (listener: () => void) => { listener(); return () => {} },
+  })
   const fiber = ctx.plugin(RockToolInventoryController, {
     connectionsPath,
     statePath: join(dirname(connectionsPath), 'tool-inventory.json'),

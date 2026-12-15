@@ -93,14 +93,19 @@ interface IdentityLike {
 
 /** Host-side surface exposed as `ctx.rockLlmAdapter` for the console's adapter log tab. */
 export class RockLlmAdapterService {
-  constructor(private readonly logStore: RotatingJsonlLog<LlmRequestLog>) {}
+  constructor(private readonly store: () => RotatingJsonlLog<LlmRequestLog> | undefined) {}
+
+  /** The lazily-created log store, undefined before the workspace is ready. */
+  private get logStore(): RotatingJsonlLog<LlmRequestLog> | undefined {
+    return this.store()
+  }
 
   /**
    * Recent request logs, newest first.
    * @returns the in-memory ring of recorded requests, newest first.
    */
   recentLogs(): LlmRequestLog[] {
-    return this.logStore.recent()
+    return this.logStore?.recent() ?? []
   }
 
   /**
@@ -109,7 +114,7 @@ export class RockLlmAdapterService {
    * @returns the number of persisted entries in scope.
    */
   logCount(botId?: string): Promise<number> {
-    return this.logStore.count(botId)
+    return this.logStore?.count(botId) ?? Promise.resolve(0)
   }
 
   /**
@@ -120,7 +125,7 @@ export class RockLlmAdapterService {
    * @returns the requested page, newest first.
    */
   logPage(offset: number, limit: number, botId?: string): Promise<LlmRequestLog[]> {
-    return this.logStore.page(offset, limit, botId)
+    return this.logStore?.page(offset, limit, botId) ?? Promise.resolve([])
   }
 
   /**
@@ -129,7 +134,7 @@ export class RockLlmAdapterService {
    * @returns every persisted request log in newest-first order.
    */
   all(botId?: string): Promise<LlmRequestLog[]> {
-    return this.logStore.all(botId)
+    return this.logStore?.all(botId) ?? Promise.resolve([])
   }
 }
 
@@ -147,15 +152,26 @@ export function apply(ctx: Context, config: Config): void {
   )
   if (Object.keys(providers).length === 0) return
 
-  const logStore = new RotatingJsonlLog<LlmRequestLog>({
-    path: config.logPath ?? resolveRockDataFile(ctx, DEFAULT_LOG_FILE),
-    keyOf: log => log.agentBotId ?? '',
-    onError: (error: unknown) => {
-      ctx.logger.warn(`rock-cloud-llm-adapter: failed to persist request log: ${messageOf(error)}`)
-    },
-  })
-  void logStore.load()
-  ctx.provide('rockLlmAdapter', new RockLlmAdapterService(logStore))
+  // The request log lives under `<workspace>/.rock`, so the store is created
+  // only once the workspace is initialized; requests before that are dropped.
+  const workspace = ctx.get('rockWorkspace') as { onReady(listener: () => void): () => void } | undefined
+  let logStore: RotatingJsonlLog<LlmRequestLog> | undefined
+
+  ctx.effect(() => {
+    if (workspace === undefined) return () => {}
+    return workspace.onReady(() => {
+      logStore = new RotatingJsonlLog<LlmRequestLog>({
+        path: config.logPath ?? resolveRockDataFile(ctx, DEFAULT_LOG_FILE),
+        keyOf: log => log.agentBotId ?? '',
+        onError: (error: unknown) => {
+          ctx.logger.warn(`rock-cloud-llm-adapter: failed to persist request log: ${messageOf(error)}`)
+        },
+      })
+      void logStore.load()
+    })
+  }, 'rock-cloud-llm-adapter: workspace-ready log store')
+
+  ctx.provide('rockLlmAdapter', new RockLlmAdapterService(() => logStore))
 
   const adapter = new CloudLlmAdapter({
     providers,
@@ -171,7 +187,7 @@ export function apply(ctx: Context, config: Config): void {
       const identity = ctx.get('seagullIdentity') as { supportedProtocolsOf(agentBotId: string): string[] | undefined } | undefined
       return identity?.supportedProtocolsOf(agentId)
     },
-    onRequest: (log) => { logStore.append(enrichRequestLog(log, ctx.get('seagullIdentity') as IdentityLike | undefined)) },
+    onRequest: (log) => { logStore?.append(enrichRequestLog(log, ctx.get('seagullIdentity') as IdentityLike | undefined)) },
   })
   ctx.llm.registerAdapter(Object.keys(providers), adapter)
 }

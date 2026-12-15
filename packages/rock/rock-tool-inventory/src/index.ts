@@ -116,10 +116,12 @@ export default class RockToolInventoryController extends TypertRemoteService {
   })
 
   private readonly tools: readonly ToolDescriptor[]
-  private readonly statePath: string
-  private readonly connectionsPath: string
+  private readonly configStatePath: string | undefined
+  private readonly configConnectionsPath: string | undefined
   private readonly reportToolStatus: boolean
-  private readonly poller: ServiceStatusPoller
+  private readonly pollIntervalMs: number
+  private readonly serviceProbeTimeoutMs: number
+  private poller: ServiceStatusPoller | undefined
   private readonly serviceStatus = new Map<string, ToolServiceStatus>()
   private connections: Record<string, ToolConnectionConfig>
   private state: DetectState
@@ -134,42 +136,81 @@ export default class RockToolInventoryController extends TypertRemoteService {
   constructor(ctx: Context, config: Config) {
     super(ctx, 'rockToolInventory')
     this.tools = config.tools ?? DEFAULT_TOOLS
-    this.statePath = config.statePath ?? rockDataFile(ctx, 'tool-inventory.json')
-    this.connectionsPath = config.connectionsPath ?? rockDataFile(ctx, 'tool-connections.json')
-    this.connections = this.loadConnections()
-    const persisted = this.loadPersisted()
+    this.configStatePath = config.statePath
+    this.configConnectionsPath = config.connectionsPath
+    this.reportToolStatus = config.reportToolStatus ?? true
+    this.pollIntervalMs = config.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
+    this.serviceProbeTimeoutMs = config.serviceProbeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS
+    this.connections = {}
     this.state = {
       running: false,
-      ...(persisted.lastDetectedAt === undefined ? {} : { lastDetectedAt: persisted.lastDetectedAt }),
-      statuses: persisted.statuses,
+      statuses: [],
       progress: { total: this.tools.length, detected: 0, steps: 0 },
     }
     this.debug = { running: false, progress: { total: 1, detected: 0, steps: 0 } }
-    this.reportToolStatus = config.reportToolStatus ?? true
+    ctx.on('session/event', (session: Session, event: SessionEvent) => {
+      this.recordDetectEvent(session, event)
+    })
+    // The poller, watcher, and persisted state read/write `<workspace>/.rock`,
+    // so they start only once the workspace is initialized.
+    const workspace = ctx.get('rockWorkspace') as { onReady(listener: () => void): () => void } | undefined
+    ctx.effect(() => {
+      if (workspace === undefined) return () => {}
+      let watcherCleanup: (() => void) | undefined
+      const dispose = workspace.onReady(() => {
+        this.connections = this.loadConnections()
+        const persisted = this.loadPersisted()
+        this.state = {
+          running: false,
+          ...(persisted.lastDetectedAt === undefined ? {} : { lastDetectedAt: persisted.lastDetectedAt }),
+          statuses: persisted.statuses,
+          progress: { total: this.tools.length, detected: 0, steps: 0 },
+        }
+        this.startPoller()
+        watcherCleanup = this.startWatcher()
+      })
+      return () => {
+        dispose()
+        this.poller?.stop()
+        watcherCleanup?.()
+      }
+    }, 'rock-tool-inventory: workspace-ready start')
+  }
+
+  /** The tool-inventory state file under `<workspace>/.rock`, resolved lazily. */
+  private statePath(): string {
+    return this.configStatePath ?? rockDataFile(this.ctx, 'tool-inventory.json')
+  }
+
+  /** The tool-connections file under `<workspace>/.rock`, resolved lazily. */
+  private connectionsPath(): string {
+    return this.configConnectionsPath ?? rockDataFile(this.ctx, 'tool-connections.json')
+  }
+
+  /** Create and start the service-status poller. */
+  private startPoller(): void {
     this.poller = new ServiceStatusPoller({
-      intervalMs: config.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
-      timeoutMs: config.serviceProbeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS,
+      intervalMs: this.pollIntervalMs,
+      timeoutMs: this.serviceProbeTimeoutMs,
       tools: this.tools,
       connections: () => this.connections,
       onResult: (statuses) => { this.handleServiceStatus(statuses) },
     })
     this.poller.start()
-    ctx.effect(() => () => { this.poller.stop() }, 'rock-tool-inventory: service status poller')
-    ctx.on('session/event', (session: Session, event: SessionEvent) => {
-      this.recordDetectEvent(session, event)
+  }
+
+  /** Watch the connections file for external edits; returns the watcher disposer. */
+  private startWatcher(): () => void {
+    const watcher = chokidarWatch(this.connectionsPath(), {
+      ignoreInitial: true,
+      awaitWriteFinish: { stabilityThreshold: 200, pollInterval: 50 },
     })
-    ctx.effect(() => {
-      const watcher = chokidarWatch(this.connectionsPath, {
-        ignoreInitial: true,
-        awaitWriteFinish: { stabilityThreshold: 200, pollInterval: 50 },
-      })
-      watcher.on('all', () => { this.reloadConnections() })
-      watcher.on('ready', () => { this.reloadConnections() })
-      watcher.on('error', (error) => {
-        this.ctx.logger.warn(`rock-tool-inventory: connection watcher error: ${messageOf(error)}`)
-      })
-      return () => { void watcher.close() }
-    }, 'rock-tool-inventory: connection watcher')
+    watcher.on('all', () => { this.reloadConnections() })
+    watcher.on('ready', () => { this.reloadConnections() })
+    watcher.on('error', (error) => {
+      this.ctx.logger.warn(`rock-tool-inventory: connection watcher error: ${messageOf(error)}`)
+    })
+    return () => { void watcher.close() }
   }
 
   /** Detected state of every probe target, in declaration order (fast `--version` probe + live service status). */
@@ -525,7 +566,7 @@ export default class RockToolInventoryController extends TypertRemoteService {
   private loadPersisted(): { lastDetectedAt?: string; statuses: ToolStatus[] } {
     let raw: string
     try {
-      raw = readFileSync(this.statePath, 'utf8')
+      raw = readFileSync(this.statePath(), 'utf8')
     } catch {
       return { statuses: [] }
     }
@@ -544,9 +585,9 @@ export default class RockToolInventoryController extends TypertRemoteService {
   /** Persist the latest detection result and timestamp so a restart keeps them. */
   private persistState(statuses: readonly ToolStatus[], lastDetectedAt?: string): void {
     try {
-      mkdirSync(dirname(this.statePath), { recursive: true })
+      mkdirSync(dirname(this.statePath()), { recursive: true })
       const payload = { ...(lastDetectedAt === undefined ? {} : { lastDetectedAt }), statuses }
-      writeFileSync(this.statePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
+      writeFileSync(this.statePath(), `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
     } catch (error) {
       this.ctx.logger.warn(`rock-tool-inventory: persist detection result failed: ${messageOf(error)}`)
     }
@@ -565,7 +606,7 @@ export default class RockToolInventoryController extends TypertRemoteService {
   private readConnectionsFile(): Record<string, ToolConnectionConfig> | undefined {
     let raw: string
     try {
-      raw = readFileSync(this.connectionsPath, 'utf8')
+      raw = readFileSync(this.connectionsPath(), 'utf8')
     } catch {
       return undefined
     }
@@ -610,8 +651,8 @@ export default class RockToolInventoryController extends TypertRemoteService {
   /** Persist the service connections so a restart keeps them. */
   private persistConnections(): void {
     try {
-      mkdirSync(dirname(this.connectionsPath), { recursive: true })
-      writeFileSync(this.connectionsPath, `${JSON.stringify(this.connections, null, 2)}\n`, 'utf8')
+      mkdirSync(dirname(this.connectionsPath()), { recursive: true })
+      writeFileSync(this.connectionsPath(), `${JSON.stringify(this.connections, null, 2)}\n`, 'utf8')
     } catch (error) {
       this.ctx.logger.warn(`rock-tool-inventory: persist connections failed: ${messageOf(error)}`)
     }

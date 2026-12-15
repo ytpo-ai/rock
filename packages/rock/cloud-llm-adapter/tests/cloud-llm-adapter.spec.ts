@@ -437,7 +437,7 @@ describe('RockLlmAdapterService', () => {
   it('pages request logs newest-first and scopes them to one bot', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'rock-adapter-log-'))
     const store = new RotatingJsonlLog<LlmRequestLog>({ path: join(dir, 'log.jsonl'), keyOf: log => log.agentBotId ?? '' })
-    const service = new RockLlmAdapterService(store)
+    const service = new RockLlmAdapterService(() => store)
     store.append({ ...ENTRY, timestamp: '1', agentBotId: 'bot-a' })
     store.append({ ...ENTRY, timestamp: '2', agentBotId: 'bot-b' })
     store.append({ ...ENTRY, timestamp: '3', agentBotId: 'bot-a' })

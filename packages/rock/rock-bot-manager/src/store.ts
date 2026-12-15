@@ -20,12 +20,17 @@ export interface BotStore {
 
 /** File-system-backed store rooted at one JSON file path. */
 export class JsonFileBotStore implements BotStore {
-  constructor(private readonly filePath: string) {}
+  constructor(private readonly filePath: string | (() => string)) {}
+
+  /** The concrete file path, resolved lazily when a resolver was supplied. */
+  private path(): string {
+    return typeof this.filePath === 'function' ? this.filePath() : this.filePath
+  }
 
   async load(): Promise<BotDefinition[]> {
     let raw: string
     try {
-      raw = await readFile(this.filePath, 'utf8')
+      raw = await readFile(this.path(), 'utf8')
     } catch (error) {
       if (isMissingFile(error)) return []
       throw error
@@ -36,10 +41,11 @@ export class JsonFileBotStore implements BotStore {
   }
 
   async save(bots: readonly BotDefinition[]): Promise<void> {
-    await mkdir(dirname(this.filePath), { recursive: true })
-    const tmp = `${this.filePath}.${process.pid}.tmp`
+    const filePath = this.path()
+    await mkdir(dirname(filePath), { recursive: true })
+    const tmp = `${filePath}.${process.pid}.tmp`
     await writeFile(tmp, `${JSON.stringify(bots, null, 2)}\n`, 'utf8')
-    await rename(tmp, this.filePath)
+    await rename(tmp, filePath)
   }
 }
 
@@ -58,12 +64,17 @@ export interface DeploymentStore {
 
 /** File-system-backed deployment store rooted at one JSON file path. */
 export class JsonFileDeploymentStore implements DeploymentStore {
-  constructor(private readonly filePath: string) {}
+  constructor(private readonly filePath: string | (() => string)) {}
+
+  /** The concrete file path, resolved lazily when a resolver was supplied. */
+  private path(): string {
+    return typeof this.filePath === 'function' ? this.filePath() : this.filePath
+  }
 
   async load(): Promise<Record<string, DeploymentRecord>> {
     let raw: string
     try {
-      raw = await readFile(this.filePath, 'utf8')
+      raw = await readFile(this.path(), 'utf8')
     } catch (error) {
       if (isMissingFile(error)) return {}
       throw error
@@ -74,10 +85,11 @@ export class JsonFileDeploymentStore implements DeploymentStore {
   }
 
   async save(deployments: Record<string, DeploymentRecord>): Promise<void> {
-    await mkdir(dirname(this.filePath), { recursive: true })
-    const tmp = `${this.filePath}.${process.pid}.tmp`
+    const filePath = this.path()
+    await mkdir(dirname(filePath), { recursive: true })
+    const tmp = `${filePath}.${process.pid}.tmp`
     await writeFile(tmp, `${JSON.stringify(deployments, null, 2)}\n`, 'utf8')
-    await rename(tmp, this.filePath)
+    await rename(tmp, filePath)
   }
 }
 
@@ -91,12 +103,17 @@ export interface BindingStore {
 
 /** File-system-backed binding store rooted at one JSON file path. */
 export class JsonFileBindingStore implements BindingStore {
-  constructor(private readonly filePath: string) {}
+  constructor(private readonly filePath: string | (() => string)) {}
+
+  /** The concrete file path, resolved lazily when a resolver was supplied. */
+  private path(): string {
+    return typeof this.filePath === 'function' ? this.filePath() : this.filePath
+  }
 
   async load(): Promise<Record<string, string>> {
     let raw: string
     try {
-      raw = await readFile(this.filePath, 'utf8')
+      raw = await readFile(this.path(), 'utf8')
     } catch (error) {
       if (isMissingFile(error)) return {}
       throw error
@@ -107,9 +124,10 @@ export class JsonFileBindingStore implements BindingStore {
   }
 
   async save(bindings: Record<string, string>): Promise<void> {
-    await mkdir(dirname(this.filePath), { recursive: true })
-    const tmp = `${this.filePath}.${process.pid}.tmp`
+    const filePath = this.path()
+    await mkdir(dirname(filePath), { recursive: true })
+    const tmp = `${filePath}.${process.pid}.tmp`
     await writeFile(tmp, `${JSON.stringify(bindings, null, 2)}\n`, 'utf8')
-    await rename(tmp, this.filePath)
+    await rename(tmp, filePath)
   }
 }

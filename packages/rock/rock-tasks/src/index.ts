@@ -73,8 +73,9 @@ export default class RockTasksController extends TypertRemoteService {
       resolveTaskPath(taskId: string, projectId?: string | null): string
       rootPath(): string | null
       rockDataDir(): string
+      onReady(listener: () => void): () => void
     } | undefined
-    const indexPath = config.indexPath ?? (workspace === undefined ? '' : join(workspace.rockDataDir(), 'archive-index.json'))
+    const indexPath = config.indexPath ?? (() => workspace === undefined ? '' : join(workspace.rockDataDir(), 'archive-index.json'))
     this.records = new TaskArchiveStore({
       resolvePath: (taskId, projectId) => {
         if (workspace === undefined) throw new Error('rockWorkspace service unavailable')
@@ -85,13 +86,21 @@ export default class RockTasksController extends TypertRemoteService {
     })
     this.records.replay()
     // Mirror the employee-visible projects into the workspace (slug → directory)
-    // so project tasks resolve their directory name before any session launches.
-    void this.syncProjects()
+    // once the workspace exists, so project tasks resolve their directory name
+    // before any session launches.
     ctx.effect(() => {
-      const timer = setInterval(() => { void this.syncProjects() }, PROJECT_SYNC_INTERVAL_MS)
-      timer.unref()
-      return () => { clearInterval(timer) }
-    }, 'rock-tasks: syncProjects interval')
+      if (workspace === undefined) return () => {}
+      let timer: ReturnType<typeof setInterval> | undefined
+      const dispose = workspace.onReady(() => {
+        void this.syncProjects()
+        timer = setInterval(() => { void this.syncProjects() }, PROJECT_SYNC_INTERVAL_MS)
+        timer.unref()
+      })
+      return () => {
+        dispose()
+        if (timer !== undefined) clearInterval(timer)
+      }
+    }, 'rock-tasks: workspace-ready syncProjects interval')
     ctx.on('session/event', (session: Session, event: SessionEvent) => {
       this.records.record(String(session.id), event)
     })
@@ -220,7 +229,7 @@ export default class RockTasksController extends TypertRemoteService {
     botId: string,
     action: 'run' | 'submit' | 'continue',
   ): Promise<TaskSummary> {
-    const url = this.config.tasksUrl
+    const url = this.resolveTasksUrl()
     const employeeId = this.resolveEmployeeId()
     if (url.length === 0 || employeeId.length === 0) {
       throw new RemoteError('rockTasks/unconfigured', 'tasksUrl or employeeId unconfigured', {})
@@ -247,7 +256,7 @@ export default class RockTasksController extends TypertRemoteService {
 
   /** POST an accept/reject review to the gateway and return the updated task. */
   private async postReview(taskId: string, resolution: 'accepted' | 'rejected', reason: string): Promise<TaskSummary> {
-    const url = this.config.tasksUrl
+    const url = this.resolveTasksUrl()
     const employeeId = this.resolveEmployeeId()
     if (url.length === 0 || employeeId.length === 0) {
       throw new RemoteError('rockTasks/unconfigured', 'tasksUrl or employeeId unconfigured', {})
@@ -397,7 +406,7 @@ export default class RockTasksController extends TypertRemoteService {
 
   /** Register the launched DSH session (sessionId → bot + taskId) so the gateway can validate reported events and link them to the task. */
   private async registerSession(botId: string, sessionId: string, taskId: string): Promise<void> {
-    const url = this.config.tasksUrl
+    const url = this.resolveTasksUrl()
     const employeeId = this.resolveEmployeeId()
     if (url.length === 0 || employeeId.length === 0) return
     const sessionsUrl = `${url.replace(/\/tasks$/, '')}/sessions`
@@ -416,7 +425,7 @@ export default class RockTasksController extends TypertRemoteService {
 
   /** Fetch the cloud task queue; an empty list when unconfigured or unreachable. */
   private async fetchTasks(): Promise<TaskSummary[]> {
-    const url = this.config.tasksUrl
+    const url = this.resolveTasksUrl()
     const employeeId = this.resolveEmployeeId()
     if (url.length === 0 || employeeId.length === 0) {
       this.ctx.logger.warn('rock-tasks: tasksUrl or employeeId unconfigured; returning an empty task list')
@@ -455,7 +464,7 @@ export default class RockTasksController extends TypertRemoteService {
 
   /** Fetch employee-visible projects and mirror them into the workspace (slug → directory). */
   private async syncProjects(): Promise<void> {
-    const url = this.config.tasksUrl.replace(/\/tasks$/, '/projects')
+    const url = this.resolveTasksUrl().replace(/\/tasks$/, '/projects')
     const employeeId = this.resolveEmployeeId()
     if (url.length === 0 || employeeId.length === 0) return
     try {
@@ -478,7 +487,7 @@ export default class RockTasksController extends TypertRemoteService {
 
   /** Fetch skill bodies from the cloud work-queue skills endpoint. Returns null when unconfigured. */
   private async fetchTaskSkills(taskId: string): Promise<TaskSkillBody[] | null> {
-    const url = this.config.tasksUrl
+    const url = this.resolveTasksUrl()
     const employeeId = this.resolveEmployeeId()
     if (url.length === 0 || employeeId.length === 0) return null
     try {
@@ -505,6 +514,14 @@ export default class RockTasksController extends TypertRemoteService {
     const record = onboarding?.getRecord()
     if (record?.employeeId) return record.employeeId
     return this.config.employeeId
+  }
+
+  /** Resolve the tasks endpoint URL, preferring the onboarding base URL over static config. */
+  private resolveTasksUrl(): string {
+    const onboarding = this.ctx.get('rockOnboarding') as { getRecord(): { baseUrl: string } | null } | undefined
+    const baseUrl = onboarding?.getRecord()?.baseUrl
+    if (baseUrl) return `${baseUrl}/v1/connectors/gateway/tasks`
+    return this.config.tasksUrl
   }
 }
 

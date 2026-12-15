@@ -128,16 +128,24 @@ export default class RockBotController extends TypertRemoteService {
     super(ctx, 'rockBots')
     this.config = config
     this.service = new RockBotService({
-      store: new JsonFileBotStore(config.storePath ?? rockDataFile(ctx, 'bots.json')),
-      bindingsStore: new JsonFileBindingStore(config.bindingsPath ?? rockDataFile(ctx, 'bindings.json')),
-      deploymentsStore: new JsonFileDeploymentStore(config.deploymentsPath ?? rockDataFile(ctx, 'deployments.json')),
+      store: new JsonFileBotStore(config.storePath ?? (() => rockDataFile(ctx, 'bots.json'))),
+      bindingsStore: new JsonFileBindingStore(config.bindingsPath ?? (() => rockDataFile(ctx, 'bindings.json'))),
+      deploymentsStore: new JsonFileDeploymentStore(config.deploymentsPath ?? (() => rockDataFile(ctx, 'deployments.json'))),
     })
-    void this.service.load().then(() => {
-      this.resetStaleDeployments()
-      ctx.logger.info(`rock-bot-manager: loaded ${this.service.list().length} local bot(s)`)
-    }, (error: unknown) => {
-      ctx.logger.warn(`rock-bot-manager: failed to load bots: ${messageOf(error)}`)
-    })
+    // The bot registry files live under `<workspace>/.rock`, so they load only
+    // once the workspace is initialized.
+    const workspace = ctx.get('rockWorkspace') as { onReady(listener: () => void): () => void } | undefined
+    ctx.effect(() => {
+      if (workspace === undefined) return () => {}
+      return workspace.onReady(() => {
+        void this.service.load().then(() => {
+          this.resetStaleDeployments()
+          ctx.logger.info(`rock-bot-manager: loaded ${this.service.list().length} local bot(s)`)
+        }, (error: unknown) => {
+          ctx.logger.warn(`rock-bot-manager: failed to load bots: ${messageOf(error)}`)
+        })
+      })
+    }, 'rock-bot-manager: workspace-ready load')
     ctx.effect(() => () => {
       for (const listener of this.detectedListeners) listener()
       this.detectedListeners.clear()
@@ -755,8 +763,9 @@ export default class RockBotController extends TypertRemoteService {
 
   /** Fetch the cloud task queue; an empty list when unconfigured or unreachable. */
   private async fetchTasks(): Promise<Array<Record<string, unknown>>> {
-    const url = this.config.tasksUrl
-    const employeeId = this.optionalOnboarding()?.getRecord()?.employeeId ?? this.config.employeeId
+    const record = this.optionalOnboarding()?.getRecord() ?? null
+    const url = record?.baseUrl ? `${record.baseUrl}/v1/connectors/gateway/tasks` : this.config.tasksUrl
+    const employeeId = record?.employeeId ?? this.config.employeeId
     if (url === undefined || employeeId === undefined || url.length === 0 || employeeId.length === 0) {
       this.ctx.logger.warn('rock-bot-manager: tasksUrl or employeeId unconfigured; returning an empty task list')
       return []

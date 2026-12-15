@@ -15,8 +15,8 @@ export interface SeagullIdentityOptions {
   gatewayUrl?: string
   /** Claiming employee identity. */
   employeeId?: string
-  /** Local JSON file of `SeatClaim[]` used when the gateway is unreachable. */
-  claimFile?: string
+  /** Local JSON file of `SeatClaim[]` used when the gateway is unreachable, resolved lazily. */
+  claimFile?: string | (() => string | undefined)
   /** Static tool bindings keyed by agent bot id. */
   bindings: Record<string, ToolType>
   /** Explicit tool type for bots without a stored binding; absent means unbound. */
@@ -168,12 +168,13 @@ export class SeagullIdentityService {
           onboarding: typeof envelope?.onboarding?.status === 'string' ? envelope.onboarding.status : undefined,
         }
       } catch (error) {
-        if (this.options.claimFile === undefined) throw error
+        if (this.claimFilePath() === undefined) throw error
       }
     }
-    if (this.options.claimFile !== undefined) {
+    const claimFile = this.claimFilePath()
+    if (claimFile !== undefined) {
       try {
-        const raw = await readFile(this.options.claimFile, 'utf8')
+        const raw = await readFile(claimFile, 'utf8')
         return { claims: JSON.parse(raw) as SeatClaim[], assistants: [], onboarding: undefined }
       } catch {
         // 本地降级文件缺失/损坏时按空认领处理，避免阻断启动（首次运行无缓存属正常）。
@@ -181,6 +182,12 @@ export class SeagullIdentityService {
       }
     }
     return { claims: [], assistants: [], onboarding: undefined }
+  }
+
+  /** The claim fallback file path, resolved lazily when a resolver was supplied. */
+  private claimFilePath(): string | undefined {
+    const file = this.options.claimFile
+    return typeof file === 'function' ? file() : file
   }
 
   /** The claims endpoint URL, preferring the runtime connector-key identity. */

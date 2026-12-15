@@ -77,10 +77,19 @@ export const Config: z<Config> = z.object({
 
 /** Mount the identity service: sync claims and expose it on the context. */
 export function apply(ctx: Context, config: Config): void {
+  const workspace = ctx.get('rockWorkspace') as {
+    rockDataDir(): string
+    isInitialized(): boolean
+    onReady(listener: () => void): () => void
+  } | undefined
   const service = new SeagullIdentityService({
     ...config.gatewayUrl === undefined ? {} : { gatewayUrl: config.gatewayUrl },
     ...config.employeeId === undefined ? {} : { employeeId: config.employeeId },
-    claimFile: config.claimFile ?? resolveRockDataFile(ctx, 'claims.json'),
+    claimFile: config.claimFile ?? (() => (
+      workspace === undefined || !workspace.isInitialized()
+        ? undefined
+        : join(workspace.rockDataDir(), 'claims.json')
+    )),
     bindings: config.bindings ?? {},
     ...config.defaultToolType === undefined ? {} : { defaultToolType: config.defaultToolType },
     defaultProvider: config.providerName ?? DEFAULT_PROVIDER,
@@ -99,9 +108,16 @@ export function apply(ctx: Context, config: Config): void {
   const rockOnboarding = ctx.get('rockOnboarding') as { getRecord(): { baseUrl: string; employeeId: string } | null }
   const record = rockOnboarding.getRecord()
   if (record !== null) service.setIdentity(record.baseUrl, record.employeeId)
-  void service.sync().then(() => {
-    ctx.logger.info(`seagull-identity: synced ${service.getClaims().length} seat claim(s) + ${service.renderAgents().length - service.getClaims().length} local bot(s)`)
-  })
+  // Claims sync reads the fallback file under `<workspace>/.rock`, so it runs
+  // only once the workspace is initialized.
+  ctx.effect(() => {
+    if (workspace === undefined) return () => {}
+    return workspace.onReady(() => {
+      void service.sync().then(() => {
+        ctx.logger.info(`seagull-identity: synced ${service.getClaims().length} seat claim(s) + ${service.renderAgents().length - service.getClaims().length} local bot(s)`)
+      })
+    })
+  }, 'seagull-identity: workspace-ready sync')
   ctx.provide('seagullIdentity', service)
 }
 
@@ -120,13 +136,6 @@ function cleanBot(bot: BotDefinition): BotDefinition {
     },
     ...bot.tool === undefined ? {} : { tool: { toolType: bot.tool.toolType } },
   }
-}
-
-/** Resolve one runtime-data file path under `<workspaceRoot>/.rock/`. */
-function resolveRockDataFile(ctx: Context, filename: string): string {
-  const workspace = ctx.get('rockWorkspace') as { rockDataDir(): string } | undefined
-  if (workspace === undefined) throw new Error('rockWorkspace service unavailable')
-  return join(workspace.rockDataDir(), filename)
 }
 
 declare module '@deepseek-ai/cordis' {

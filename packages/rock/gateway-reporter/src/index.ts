@@ -112,22 +112,37 @@ export function apply(ctx: Context, config: Config): void {
   // (cloud-llm-adapter) events report the bot id even though the DSH session id
   // is unrelated to it.
   const agents = ctx.get('agents') as { get(id: string): { options: { agentId?: string } } | undefined } | undefined
+  const workspace = ctx.get('rockWorkspace') as { onReady(listener: () => void): () => void } | undefined
 
-  const reporter = new GatewayReporter({
-    gatewayUrl: config.gatewayUrl,
-    connectorClientId: config.connectorClientId,
-    ...config.employeeId === undefined ? {} : { employeeId: config.employeeId },
-    bufferPath: config.bufferPath ?? resolveRockDataFile(ctx, 'events.jsonl'),
-    flushIntervalMs: config.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS,
-    maxBatchSize: config.maxBatchSize ?? DEFAULT_MAX_BATCH_SIZE,
-    post: postBatch,
-  })
+  // The reporter owns its buffer path under `<workspace>/.rock`, so it is only
+  // created once the workspace is initialized; before that no events buffer.
+  let reporter: GatewayReporter | undefined
 
-  void reporter.replay().then(() => { reporter.start() })
+  ctx.effect(() => {
+    if (workspace === undefined) return () => {}
+    const dispose = workspace.onReady(() => {
+      reporter = new GatewayReporter({
+        gatewayUrl: config.gatewayUrl,
+        connectorClientId: config.connectorClientId,
+        ...config.employeeId === undefined ? {} : { employeeId: config.employeeId },
+        bufferPath: config.bufferPath ?? resolveRockDataFile(ctx, 'events.jsonl'),
+        flushIntervalMs: config.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS,
+        maxBatchSize: config.maxBatchSize ?? DEFAULT_MAX_BATCH_SIZE,
+        post: postBatch,
+      })
+      const ready = reporter
+      void ready.replay().then(() => { ready.start() })
+    })
+    return () => {
+      dispose()
+      reporter?.stop()
+    }
+  }, 'gateway-reporter: workspace-ready reporter')
+
   ctx.on('session/event', (session, event) => {
+    if (reporter === undefined) return
     reporter.enqueue(toReportEvent(session, event, resolveIdentity(config, onboarding), resolveAgentBotId(agents, String(session.id))))
   })
-  ctx.effect(() => () => { reporter.stop() }, 'gateway-reporter.stop()')
 }
 
 /**

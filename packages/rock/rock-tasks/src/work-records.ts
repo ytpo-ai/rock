@@ -21,8 +21,8 @@ export interface TaskArchiveOptions {
   resolvePath: (taskId: string, projectId?: string | null) => string
   /** The absolute workspace root, or null when not yet initialized. */
   rootPath: () => string | null
-  /** Durable archive index file path (the flat thumbnail of all tasks). */
-  indexPath: string
+  /** Durable archive index file path (the flat thumbnail of all tasks), resolved lazily. */
+  indexPath: string | (() => string)
 }
 
 /** Parsed content of one task archive file. */
@@ -268,9 +268,10 @@ export class TaskArchiveStore {
 
   /** Persist the current index to its file. */
   private persistIndex(): void {
+    const indexPath = typeof this.options.indexPath === 'function' ? this.options.indexPath() : this.options.indexPath
     const index: ArchiveIndex = { version: 1, tasks: [...this.index.values()] }
-    mkdirSync(dirname(this.options.indexPath), { recursive: true })
-    writeFileSync(this.options.indexPath, `${JSON.stringify(index, null, 2)}\n`, 'utf8')
+    mkdirSync(dirname(indexPath), { recursive: true })
+    writeFileSync(indexPath, `${JSON.stringify(index, null, 2)}\n`, 'utf8')
   }
 }
 

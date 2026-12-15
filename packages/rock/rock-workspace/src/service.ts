@@ -7,7 +7,8 @@
  *
  * @module @ytpo-ai/rock-workspace/service
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import type { Dirent } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { ProjectDirOverrides, WorkspaceProject, WorkspaceState } from './types.ts'
@@ -18,6 +19,8 @@ const LEGACY_WORKSPACE_PATH = '../.rock/workspace.json'
 const LEGACY_DATA_DIR = '../.rock'
 /** Directory name of the runtime data store under the workspace root. */
 const ROCK_DATA_DIR = '.rock'
+/** File name of the pre-onboarding workspace pointer kept in place during data migration. */
+const LEGACY_WORKSPACE_FILE = 'workspace.json'
 
 /** Constructor options owned by the plugin's `apply`. */
 export interface WorkspaceServiceOptions {
@@ -25,6 +28,8 @@ export interface WorkspaceServiceOptions {
   workspacePath: string
   /** Default workspace root used on first run (may contain a leading `~`). */
   defaultRoot: string
+  /** Pre-onboarding runtime-data directory migrated from; defaults to the repo-relative `../.rock`. */
+  legacyDataDir?: string
 }
 
 /** Durable workspace state plus the archive path and project-mirror helpers. */
@@ -32,8 +37,11 @@ export class WorkspaceService {
   private state: WorkspaceState | null
   private projects: WorkspaceProject[]
   private dirs: Map<string, string>
+  private readonly legacyDataDir: string
+  private readonly readyListeners: Array<() => void> = []
 
   constructor(private readonly options: WorkspaceServiceOptions) {
+    this.legacyDataDir = options.legacyDataDir ?? resolve(LEGACY_DATA_DIR)
     this.state = readState(options.workspacePath)
     if (this.state === null) {
       // Migrate the legacy repo-relative pointer (pre-anchor) into the home pointer.
@@ -43,8 +51,9 @@ export class WorkspaceService {
         persistState(options.workspacePath, legacy)
       }
     }
-    this.projects = readProjects(this.rockDataDir())
-    this.dirs = new Map(Object.entries(readProjectDirs(this.rockDataDir())))
+    this.migrateLegacyData()
+    this.projects = this.state === null ? [] : readProjects(this.rockDataDir())
+    this.dirs = this.state === null ? new Map() : new Map(Object.entries(readProjectDirs(this.rockDataDir())))
     this.migrateLegacyTasks()
   }
 
@@ -58,15 +67,40 @@ export class WorkspaceService {
     return this.state?.rootPath ?? null
   }
 
+  /** Whether the workspace root has been initialized. */
+  isInitialized(): boolean {
+    return this.state !== null
+  }
+
+  /**
+   * Run `listener` once the workspace is initialized, or immediately when it
+   * already is. Returns a disposer that removes the listener before it runs.
+   * @param listener - callback run with the workspace ready.
+   * @returns a disposer for the pending registration.
+   */
+  onReady(listener: () => void): () => void {
+    if (this.state !== null) {
+      listener()
+      return () => {}
+    }
+    this.readyListeners.push(listener)
+    return () => {
+      const index = this.readyListeners.indexOf(listener)
+      if (index !== -1) this.readyListeners.splice(index, 1)
+    }
+  }
+
   /** The default workspace root, expanded to an absolute path (for onboarding prefill). */
   defaultRoot(): string {
     return resolve(expandHome(this.options.defaultRoot))
   }
 
-  /** The runtime data directory (`<root>/.rock`), falling back to the legacy repo-relative dir before onboarding. */
+  /** The runtime data directory (`<root>/.rock`); throws before the workspace is initialized. */
   rockDataDir(): string {
     const root = this.state?.rootPath
-    if (root === undefined || root === null) return resolve(LEGACY_DATA_DIR)
+    if (root === undefined || root === null) {
+      throw new Error('rock workspace is not initialized; complete onboarding first')
+    }
     return join(root, ROCK_DATA_DIR)
   }
 
@@ -83,6 +117,8 @@ export class WorkspaceService {
     mkdirSync(join(absolute, ROCK_DATA_DIR), { recursive: true })
     mkdirSync(join(absolute, '.tasks'), { recursive: true })
     mkdirSync(join(absolute, 'projects'), { recursive: true })
+    this.migrateLegacyData()
+    this.notifyReady()
     return next
   }
 
@@ -188,6 +224,37 @@ export class WorkspaceService {
     return this.state.rootPath
   }
 
+  /** Run and clear every pending ready listener. */
+  private notifyReady(): void {
+    const listeners = this.readyListeners.splice(0)
+    for (const listener of listeners) listener()
+  }
+
+  /**
+   * Move pre-onboarding runtime-data files from the legacy directory into
+   * `<root>/.rock`. The legacy directory only hosts data before the workspace
+   * pointer exists; once initialized, the files belong under the workspace root.
+   * The pre-onboarding workspace pointer is left in place.
+   */
+  private migrateLegacyData(): void {
+    const root = this.state?.rootPath
+    if (root === undefined || root === null) return
+    const from = this.legacyDataDir
+    const to = join(root, ROCK_DATA_DIR)
+    if (from === to) return
+    let entries: Dirent[]
+    try {
+      entries = readdirSync(from, { withFileTypes: true })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+      throw error
+    }
+    for (const entry of entries) {
+      if (!entry.isFile() || entry.name === LEGACY_WORKSPACE_FILE) continue
+      moveFileOverwrite(join(from, entry.name), join(to, entry.name))
+    }
+  }
+
   /** Rename legacy `tasks/` directories to `.tasks/` (idempotent, keeps existing history). */
   private migrateLegacyTasks(): void {
     const root = this.state?.rootPath
@@ -258,6 +325,18 @@ function migrateTasksDir(dir: string): void {
   const legacy = join(dir, 'tasks')
   const target = join(dir, '.tasks')
   if (existsSync(legacy) && !existsSync(target)) renameSync(legacy, target)
+}
+
+/** Move one file into the target directory, replacing any existing file (cross-device safe). */
+function moveFileOverwrite(from: string, to: string): void {
+  mkdirSync(dirname(to), { recursive: true })
+  try {
+    renameSync(from, to)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error
+    copyFileSync(from, to)
+    unlinkSync(from)
+  }
 }
 
 /** Reject a path segment that could escape the archive tree. */

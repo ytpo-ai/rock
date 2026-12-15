@@ -11,6 +11,7 @@ async function makeService() {
   const service = new WorkspaceService({
     workspacePath: join(dir, '.rock', 'workspace.json'),
     defaultRoot: join(dir, 'default-root'),
+    legacyDataDir: join(dir, 'legacy-rock'),
   })
   return { dir, service }
 }
@@ -38,6 +39,7 @@ describe('WorkspaceService', () => {
       const revived = new WorkspaceService({
         workspacePath: join(dir, '.rock', 'workspace.json'),
         defaultRoot: join(dir, 'default-root'),
+        legacyDataDir: join(dir, 'legacy-rock'),
       })
       expect(revived.rootPath()).toBe(resolve(join(dir, 'my-root')))
     } finally {
@@ -76,6 +78,7 @@ describe('WorkspaceService', () => {
       const revived = new WorkspaceService({
         workspacePath: join(dir, '.rock', 'workspace.json'),
         defaultRoot: join(dir, 'default-root'),
+        legacyDataDir: join(dir, 'legacy-rock'),
       })
 
       expect(existsSync(join(root, '.tasks', 'global.jsonl'))).toBe(true)
@@ -83,6 +86,75 @@ describe('WorkspaceService', () => {
       expect(existsSync(join(root, 'projects', 'proj-a', '.tasks', 'project.jsonl'))).toBe(true)
       expect(existsSync(join(root, 'projects', 'proj-a', 'tasks'))).toBe(false)
       expect(revived.resolveTaskPath('global')).toBe(join(root, '.tasks', 'global.jsonl'))
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('migrates pre-onboarding runtime-data files into the workspace on initialize', async () => {
+    const { dir, service } = await makeService()
+    try {
+      const legacy = join(dir, 'legacy-rock')
+      const root = join(dir, 'my-root')
+      mkdirSync(legacy, { recursive: true })
+      writeFileSync(join(legacy, 'tool-inventory.json'), '{"statuses":[]}\n', 'utf8')
+      writeFileSync(join(legacy, 'events.jsonl'), '{"type":"e1"}\n', 'utf8')
+      writeFileSync(join(legacy, 'workspace.json'), '{"rootPath":"old"}\n', 'utf8')
+
+      service.initialize(root)
+
+      expect(existsSync(join(root, '.rock', 'tool-inventory.json'))).toBe(true)
+      expect(existsSync(join(root, '.rock', 'events.jsonl'))).toBe(true)
+      expect(existsSync(join(legacy, 'tool-inventory.json'))).toBe(false)
+      expect(existsSync(join(legacy, 'events.jsonl'))).toBe(false)
+      // The pre-onboarding workspace pointer stays in place.
+      expect(existsSync(join(legacy, 'workspace.json'))).toBe(true)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('migrates leftover legacy runtime-data files on load', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'rock-workspace-'))
+    try {
+      const root = resolve(join(dir, 'my-root'))
+      const legacy = join(dir, 'legacy-rock')
+      mkdirSync(join(dir, '.rock'), { recursive: true })
+      writeFileSync(
+        join(dir, '.rock', 'workspace.json'),
+        `${JSON.stringify({ rootPath: root, initializedAt: new Date().toISOString() })}\n`,
+        'utf8',
+      )
+      mkdirSync(legacy, { recursive: true })
+      writeFileSync(join(legacy, 'llm-adapter-logs.jsonl'), '{"ts":1}\n', 'utf8')
+
+      new WorkspaceService({
+        workspacePath: join(dir, '.rock', 'workspace.json'),
+        defaultRoot: join(dir, 'default-root'),
+        legacyDataDir: legacy,
+      })
+
+      expect(existsSync(join(root, '.rock', 'llm-adapter-logs.jsonl'))).toBe(true)
+      expect(existsSync(join(legacy, 'llm-adapter-logs.jsonl'))).toBe(false)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('replaces an existing target file with the legacy runtime-data file', async () => {
+    const { dir, service } = await makeService()
+    try {
+      const legacy = join(dir, 'legacy-rock')
+      const root = join(dir, 'my-root')
+      mkdirSync(legacy, { recursive: true })
+      mkdirSync(join(root, '.rock'), { recursive: true })
+      writeFileSync(join(legacy, 'tool-connections.json'), '{"legacy":true}\n', 'utf8')
+      writeFileSync(join(root, '.rock', 'tool-connections.json'), '{"stale":true}\n', 'utf8')
+
+      service.initialize(root)
+
+      expect(readFileSync(join(root, '.rock', 'tool-connections.json'), 'utf8')).toContain('legacy')
+      expect(existsSync(join(legacy, 'tool-connections.json'))).toBe(false)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -162,6 +234,7 @@ describe('WorkspaceService', () => {
       const service = new WorkspaceService({
         workspacePath: join(dir, '.rock', 'workspace.json'),
         defaultRoot: '~/Documents/SeagullWorkspace',
+        legacyDataDir: join(dir, 'legacy-rock'),
       })
       expect(service.defaultRoot()).toBe(resolve(join(homedir(), 'Documents', 'SeagullWorkspace')))
       expect(service.getState()).toBeNull()
@@ -217,6 +290,7 @@ describe('WorkspaceService', () => {
       const revived = new WorkspaceService({
         workspacePath: join(dir, '.rock', 'workspace.json'),
         defaultRoot: join(dir, 'default-root'),
+        legacyDataDir: join(dir, 'legacy-rock'),
       })
       expect(revived.projectDirOverride('proj-a')).toBe(resolve(join(dir, 'custom-a')))
 
