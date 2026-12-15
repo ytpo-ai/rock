@@ -19,6 +19,23 @@ export function defaultWireProtocol(supported: readonly string[] | undefined): W
 }
 
 /**
+ * The protocol preselected in the deploy confirmation: the previous deployment
+ * protocol when the channel still supports it (or support is unknown), else
+ * the channel default.
+ * @param supported - the bot's supported wire protocols, or undefined when unknown.
+ * @param deployed - the protocol written by the last successful deployment.
+ * @returns the wire protocol to preselect.
+ */
+export function defaultDeployProtocol(
+  supported: readonly string[] | undefined,
+  deployed: WireProtocol | undefined,
+): WireProtocol {
+  const candidates = (supported ?? []).filter(isWireProtocol)
+  if (deployed !== undefined && (candidates.length === 0 || candidates.includes(deployed))) return deployed
+  return defaultWireProtocol(supported)
+}
+
+/**
  * Localize one wire-protocol value from a cloud bot's bound channel.
  * Unknown values fall back to the raw string so an unexpected upstream value
  * never crashes the panel.

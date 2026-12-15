@@ -249,7 +249,13 @@ export default class RockBotController extends TypertRemoteService {
     const no = ref?.no ?? ref?.name ?? id
     const modelId = ref?.model?.model ?? RELAY_MODEL
     const supportedProtocols = ref?.model?.supportedProtocols
-    const selected = wireProtocol !== undefined && isWireProtocol(wireProtocol) ? wireProtocol : defaultWireProtocol(supportedProtocols)
+    const deployedProtocol = this.service.getDeployment(id)?.deployedProtocol
+    const supported = (supportedProtocols ?? []).filter(isWireProtocol)
+    const selected = wireProtocol !== undefined && isWireProtocol(wireProtocol)
+      ? wireProtocol
+      : deployedProtocol !== undefined && (supported.length === 0 || supported.includes(deployedProtocol))
+        ? deployedProtocol
+        : defaultWireProtocol(supportedProtocols)
     return buildLlmProxyChecklist(id, no, modelId, relay.getFacts(), selected, supportedProtocols)
   }
 
@@ -635,9 +641,18 @@ export default class RockBotController extends TypertRemoteService {
   /** Persist one deployment outcome, advance the batch, and start the next. */
   private settleDeploy(id: string, status: 'deployed' | 'failed', error?: string): void {
     const toolType = this.deployCurrent?.toolType ?? ''
-    const deployedModel = this.deployCurrent?.checklist.modelId
-    const deployedProtocol = this.deployCurrent?.checklist.wireProtocol
-    const deployedSkills = this.deployCurrent?.deploySkills?.map(skill => skill.slug)
+    // A failed redeploy keeps the last successful deployment facts so the
+    // confirmation can still preselect the protocol that actually worked.
+    const previous = this.service.getDeployment(id)
+    const deployedModel = status === 'deployed'
+      ? this.deployCurrent?.checklist.modelId
+      : previous?.deployedModel
+    const deployedProtocol = status === 'deployed'
+      ? this.deployCurrent?.checklist.wireProtocol
+      : previous?.deployedProtocol
+    const deployedSkills = status === 'deployed'
+      ? this.deployCurrent?.deploySkills?.map(skill => skill.slug)
+      : previous?.deployedSkills
     const stagingRoot = this.deployCurrent?.stagingRoot
     for (const dispose of this.deployRootDisposers.splice(0)) {
       try {
@@ -661,9 +676,9 @@ export default class RockBotController extends TypertRemoteService {
       toolType,
       status,
       updatedAt: new Date().toISOString(),
-      ...(status === 'deployed' && deployedModel !== undefined ? { deployedModel } : {}),
-      ...(status === 'deployed' && deployedProtocol !== undefined ? { deployedProtocol } : {}),
-      ...(status === 'deployed' && deployedSkills !== undefined ? { deployedSkills } : {}),
+      ...(deployedModel !== undefined ? { deployedModel } : {}),
+      ...(deployedProtocol !== undefined ? { deployedProtocol } : {}),
+      ...(deployedSkills !== undefined ? { deployedSkills } : {}),
       ...(error === undefined || error.length === 0 ? {} : { error }),
     }).catch((persistError: unknown) => {
       this.ctx.logger.warn(`rock-bot-manager: persist deployment result failed: ${messageOf(persistError)}`)

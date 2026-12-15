@@ -33,8 +33,13 @@ const emptyDetections = (): AsyncIterable<number> => ({
 })
 
 /** Build a remote whose bot list/deployment rows flip once a bind completes. */
-function makeRemote(options: { deployable: boolean }) {
-  let bound = false
+function makeRemote(options: {
+  deployable: boolean
+  bound?: boolean
+  bot?: Partial<BotRow>
+  deployment?: Partial<BotDeploymentRow>
+}) {
+  let bound = options.bound === true
   const unbound: BotRow = {
     id: 'bot-C',
     name: 'Bot C',
@@ -44,6 +49,7 @@ function makeRemote(options: { deployable: boolean }) {
     canDelete: false,
     active: false,
     supportedProtocols: ['chat-completions'],
+    ...options.bot,
   }
   const boundBot: BotRow = { ...unbound, tool: { toolType: 'codex' } }
   const row = (): BotDeploymentRow => ({
@@ -52,6 +58,7 @@ function makeRemote(options: { deployable: boolean }) {
     ...(bound ? { toolType: 'codex' } : {}),
     status: 'undeployed',
     deployable: bound && options.deployable,
+    ...options.deployment,
   })
   return {
     listBotsUnified: vi.fn(() => Promise.resolve({ ok: true as const, value: [bound ? boundBot : unbound] })),
@@ -117,5 +124,51 @@ describe('RockBotManagerSection bind → deploy flow', () => {
       expect(remote.listDeployableBots).toHaveBeenCalledTimes(2)
     })
     expect(screen.queryByText('deploy.confirm.title')).toBeNull()
+  })
+})
+
+describe('RockBotManagerSection deploy defaults', () => {
+  it('preselects the last deployed protocol and checks MCP by default on redeploy', async () => {
+    const remote = makeRemote({
+      deployable: true,
+      bound: true,
+      bot: {
+        supportedProtocols: ['chat-completions', 'anthropic-messages'],
+        modelId: 'gpt-5',
+      },
+      deployment: {
+        status: 'deployed',
+        deployedModel: 'gpt-4',
+        deployedProtocol: 'anthropic-messages',
+      },
+    })
+    render(<RockBotManagerSection t={t} remote={remote} openSession={() => {}} {...standardProps} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'deploy.redeploy' }))
+    expect(await screen.findByText('deploy.confirm.title')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'wireProtocol.anthropic-messages' })).toBeTruthy()
+    expect((screen.getByRole('checkbox', { name: 'deploy.confirm.mcp' }) as HTMLInputElement).checked).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'deploy.confirm.confirm' }))
+    await waitFor(() => {
+      expect(remote.deployBot).toHaveBeenCalledWith('bot-C', 'anthropic-messages', true)
+    })
+  })
+
+  it('checks MCP by default on a first deploy', async () => {
+    const remote = makeRemote({
+      deployable: true,
+      bound: true,
+      bot: { supportedProtocols: ['chat-completions', 'anthropic-messages'] },
+    })
+    render(<RockBotManagerSection t={t} remote={remote} openSession={() => {}} {...standardProps} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'deploy.action' }))
+    expect((screen.getByRole('checkbox', { name: 'deploy.confirm.mcp' }) as HTMLInputElement).checked).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'deploy.confirm.confirm' }))
+    await waitFor(() => {
+      expect(remote.deployBot).toHaveBeenCalledWith('bot-C', 'chat-completions', true)
+    })
   })
 })
