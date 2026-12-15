@@ -19,7 +19,7 @@ import { BindToolDialog } from './BindToolDialog.tsx'
 import { BotDetailDrawer } from './BotDetailDrawer.tsx'
 import { BotFormDrawer } from './BotFormDrawer.tsx'
 import { boundToolType, cardCtas, isDeployable, modelChanged, supportsTools, type BotDeployStatus } from './bot-card-state.ts'
-import { defaultWireProtocol, isWireProtocol, wireProtocolLabel } from './wire-protocol.ts'
+import { defaultDeployProtocol, isWireProtocol, wireProtocolLabel } from './wire-protocol.ts'
 import type { RockBotManagerKey } from './locales.ts'
 import css from './rock-bot-manager.module.css'
 
@@ -145,7 +145,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
   const [deployBatchIds, setDeployBatchIds] = useState<readonly string[]>([])
   const [deployConfirm, setDeployConfirm] = useState<BotRow | null>(null)
   const [deployProtocol, setDeployProtocol] = useState<WireProtocol>('chat-completions')
-  const [deployMcp, setDeployMcp] = useState(false)
+  const [deployMcp, setDeployMcp] = useState(true)
   const [protocolMenu, setProtocolMenu] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [pendingDeploy, setPendingDeploy] = useState<{ kind: 'all' } | { kind: 'bot'; id: string } | null>(null)
@@ -417,10 +417,14 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
     setDeployError('')
   }
 
-  /** Open the single-bot deploy confirmation, pre-selecting the bot's default wire protocol. */
-  const openDeployConfirm = (bot: BotRow): void => {
-    setDeployProtocol(defaultWireProtocol(bot.supportedProtocols))
-    setDeployMcp(false)
+  /**
+   * Open the single-bot deploy confirmation, pre-selecting the previous
+   * deployment's protocol when redeploying, and MCP tools by default.
+   */
+  const openDeployConfirm = (bot: BotRow, deployment?: BotDeploymentRow): void => {
+    const row = deployment ?? deploymentById.get(bot.id)
+    setDeployProtocol(defaultDeployProtocol(bot.supportedProtocols, row?.deployedProtocol))
+    setDeployMcp(true)
     setDeployConfirm(bot)
   }
 
@@ -439,7 +443,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
         void remote.deploymentState().then((state) => { if (state.ok) setDeployState(state.value) })
         const fresh = botsResult.ok ? botsResult.value.find(candidate => candidate.id === id) : undefined
         const row = rowsResult.ok ? rowsResult.value.find(candidate => candidate.id === id) : undefined
-        if (fresh !== undefined && row?.deployable === true) openDeployConfirm(fresh)
+        if (fresh !== undefined && row?.deployable === true) openDeployConfirm(fresh, row)
       })
     })
   }
@@ -580,7 +584,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
                 icon: <IconRefreshOutlineRegular size={14} />,
                 onClick: () => {
                   const bot = bots.find(candidate => candidate.id === row.id)
-                  if (bot !== undefined) openDeployConfirm(bot)
+                  if (bot !== undefined) openDeployConfirm(bot, row)
                 },
               }}
             />
@@ -723,7 +727,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
                           icon={status === 'deploying' || deployBusy ? <StateDot state="ongoing" /> : undefined}
                           disabled={deployLocked || status === 'deploying' || deployBusy || !isDeployable(deployment)}
                           title={!isDeployable(deployment) ? t('deploy.notDeployable') : (deployLocked && status !== 'deploying' ? t('deploy.running') : undefined)}
-                          onClick={() => { openDeployConfirm(bot) }}
+                          onClick={() => { openDeployConfirm(bot, deployment) }}
                         >
                           {status === 'deploying' || deployBusy
                             ? t('deploy.status.deploying')
@@ -804,7 +808,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
           debugBusy={debugStarting === detailBot.id}
           loadProxy={detailBot.source === 'claimed' ? () => loadProxy(detailBot.id) : undefined}
           onBind={() => { setBindTarget(detailBot) }}
-          onDeploy={() => { openDeployConfirm(detailBot) }}
+          onDeploy={() => { openDeployConfirm(detailBot, deploymentById.get(detailBot.id)) }}
           onDebug={() => { runDebug(detailBot.id) }}
           onEdit={() => { openEdit(detailBot) }}
           onDelete={() => { setDeleteTarget(detailBot) }}
