@@ -45,7 +45,7 @@ interface WorkspaceLike extends ProjectDirResolver {
 export default class RockProjectController extends TypertRemoteService {
   static inject = []
   static Config: z<Config> = z.object({
-    projectsUrl: z.string().min(1).default(''),
+    projectsUrl: z.string().default(''),
     employeeId: z.string().min(1).default(''),
     syncIntervalMs: z.number().min(1).default(DEFAULT_SYNC_INTERVAL_MS),
   })

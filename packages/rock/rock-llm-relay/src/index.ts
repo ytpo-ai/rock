@@ -62,7 +62,7 @@ export interface Config {
 export const Config: z<Config> = z.object({
   host: z.string().min(1).default(DEFAULT_HOST),
   port: z.number().step(1).min(1).max(65535).default(DEFAULT_PORT),
-  cloudBaseUrl: z.string().min(1),
+  cloudBaseUrl: z.string().default(''),
   connectorClientId: z.string().min(1),
   keyPath: z.string().min(1).default(DEFAULT_KEY_PATH),
   logPath: z.string().min(1),

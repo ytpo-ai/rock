@@ -57,9 +57,12 @@ export class GatewayReporter {
     if (this.flushing || this.queue.length === 0) return
     this.flushing = true
     try {
+      const url = this.options.resolveGatewayUrl?.() ?? this.options.gatewayUrl
+      // No gateway to post to (onboarding not completed): keep the batch buffered.
+      if (url.length === 0) return
       const batch = this.queue.splice(0, this.options.maxBatchSize)
       try {
-        await this.options.post(this.options.gatewayUrl, batch)
+        await this.options.post(url, batch)
         this.rewriteBuffer()
       } catch {
         // Delivery failed: restore the batch for a later retry.

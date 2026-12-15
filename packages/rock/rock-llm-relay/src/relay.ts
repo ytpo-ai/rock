@@ -226,6 +226,9 @@ export class RockLlmRelay {
     // This mirrors `cloud-llm-adapter`'s `resolveBaseUrl`; an unresolved value
     // falls back to the configured `cloudBaseUrl`.
     const baseUrl = this.options.resolveCloudBaseUrl?.() ?? this.options.cloudBaseUrl
+    // No gateway to forward to (onboarding not completed): fail loud instead of
+    // building a relative URL that `fetch` cannot parse.
+    if (baseUrl === '') throw new Error('no cloud base URL: complete onboarding first')
     const url = `${baseUrl.replace(/\/$/, '')}/v1/bots/${route.agentBotId}${route.pathSuffix}${route.query ?? ''}`
     const headers = new Headers()
     headers.set('content-type', 'application/json')

@@ -32,6 +32,8 @@ export interface RockReportEvent {
 export interface GatewayReporterOptions {
   /** Gateway events endpoint (POST batch). */
   gatewayUrl: string
+  /** Resolve the report endpoint at request time; undefined falls back to `gatewayUrl`. */
+  resolveGatewayUrl?: () => string | undefined
   /** Rock instance identity stamped on every event. */
   connectorClientId: string
   /** Claiming employee identity stamped on every event. */

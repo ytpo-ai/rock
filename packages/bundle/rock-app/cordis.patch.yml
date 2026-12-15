@@ -169,7 +169,6 @@
       config:
         providers:
           seagull-cloud:
-            baseUrl: !!js "process.env.SEAGULL_CLOUD_BASE_URL || 'http://127.0.0.1:3100'"
             name: Seagull Cloud
             defaultModel: seagull-relay
             relay: true
@@ -181,7 +180,6 @@
       name: '@ytpo-ai/rock-llm-relay'
       config:
         port: 4090
-        cloudBaseUrl: !!js "process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100'"
         connectorClientId: f80ad5b86b76800334741870
 
     # ── rock-onboarding: first-run connector-key entry (REQ-013) ──
@@ -194,7 +192,6 @@
     - id: seagull-identity
       name: '@ytpo-ai/rock-seagull-identity'
       config:
-        gatewayUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/claims'"
         employeeId: !!js "process.env.SEAGULL_EMPLOYEE_ID || 'employee-a'"
         claimFile: !!js "process.env.ROCK_CLAIM_FILE || undefined"
         bindings:
@@ -206,7 +203,6 @@
     - id: gateway-reporter
       name: '@ytpo-ai/rock-gateway-reporter'
       config:
-        gatewayUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/report'"
         connectorClientId: !!js "process.env.ROCK_CONNECTOR_CLIENT_ID || 'rock-employee-a'"
         employeeId: !!js "process.env.SEAGULL_EMPLOYEE_ID || 'employee-a'"
         bufferPath: !!js "process.env.ROCK_BUFFER_PATH || undefined"
@@ -226,7 +222,6 @@
       name: '@ytpo-ai/rock-bot-manager'
       config:
         storePath: !!js "process.env.ROCK_BOT_STORE || undefined"
-        tasksUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/gateway/tasks'"
         employeeId: !!js "process.env.SEAGULL_EMPLOYEE_ID || 'employee-a'"
 
     # ── rock-project-manager: project list + per-project working directory ──
@@ -235,7 +230,6 @@
     - id: rock-project-manager
       name: '@ytpo-ai/rock-project-manager'
       config:
-        projectsUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/gateway/projects'"
         employeeId: !!js "process.env.SEAGULL_EMPLOYEE_ID || 'employee-a'"
 
     # ── plugin⑥ rock-observability: local session turns/steps/tokens fold ──
@@ -255,7 +249,6 @@
     - id: rock-tasks
       name: '@ytpo-ai/rock-tasks'
       config:
-        tasksUrl: !!js "(process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100') + '/v1/connectors/gateway/tasks'"
         employeeId: !!js "process.env.SEAGULL_EMPLOYEE_ID || 'employee-a'"
         indexPath: !!js "process.env.ROCK_ARCHIVE_INDEX_PATH || undefined"
 

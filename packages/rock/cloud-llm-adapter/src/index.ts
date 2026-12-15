@@ -71,7 +71,7 @@ export interface Config {
 }
 
 const providerSchema = z.object({
-  baseUrl: z.string().min(1),
+  baseUrl: z.string().default(''),
   apiKey: z.string().role('secret').default(''),
   name: z.string().default(''),
   models: z.array(z.string().min(1)).default([]),

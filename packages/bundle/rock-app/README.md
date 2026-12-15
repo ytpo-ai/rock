@@ -31,9 +31,7 @@ standalone 下可直接启动：`cloud-llm-adapter` 与 `seagull-identity` 在�
 | 变量 | 作用 | 缺省 |
 |---|---|---|
 | `SEAGULL_AGENT_API_KEY` | 启用 cloud-llm-adapter 并作为云端 Bearer 凭据 | 未设则禁用 |
-| `SEAGULL_CLOUD_BASE_URL` | 云端 LLM Proxy origin | `http://127.0.0.1:3000` |
 | `SEAGULL_EMPLOYEE_ID` | 启用 seagull-identity 的认领员工身份 | 未设则禁用 |
-| `SEAGULL_GATEWAY_URL` | 云端 ConnectorGateway origin | `http://127.0.0.1:3000` |
 | `ROCK_CLAIM_FILE` | seagull-identity 的本地认领 JSON 降级文件 | `.rock/claims.json` |
 | `ROCK_CONNECTOR_CLIENT_ID` | Rock 实例身份 | `rock-employee-a` |
 | `ROCK_BUFFER_PATH` | gateway-reporter 的离线缓冲 JSONL | `.rock/events.jsonl` |

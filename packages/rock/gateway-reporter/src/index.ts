@@ -32,7 +32,7 @@ const DEFAULT_MAX_BATCH_SIZE = 100
 /** Deployment-owned gateway connection and provenance facts. */
 export interface Config {
   /** Gateway report endpoint (POST batch). */
-  gatewayUrl: string
+  gatewayUrl?: string
   /** Rock instance identity stamped on every event. */
   connectorClientId: string
   /** Claiming employee identity stamped on every event. */
@@ -46,7 +46,7 @@ export interface Config {
 }
 
 export const Config: z<Config> = z.object({
-  gatewayUrl: z.string().min(1),
+  gatewayUrl: z.string().default(''),
   connectorClientId: z.string().min(1),
   employeeId: z.string().min(1),
   bufferPath: z.string().min(1),
@@ -107,7 +107,7 @@ async function postBatch(url: string, events: readonly RockReportEvent[]): Promi
 export function apply(ctx: Context, config: Config): void {
   // The onboarding record is read lazily per event so completing onboarding
   // after mount does not strand events under a stale placeholder identity.
-  const onboarding = ctx.get('rockOnboarding') as { getRecord(): { clientId: string; employeeId: string } | null } | undefined
+  const onboarding = ctx.get('rockOnboarding') as { getRecord(): { clientId: string; employeeId: string; baseUrl?: string } | null } | undefined
   // The live agent registry resolves a session to its agent-bot id, so path①
   // (cloud-llm-adapter) events report the bot id even though the DSH session id
   // is unrelated to it.
@@ -122,7 +122,8 @@ export function apply(ctx: Context, config: Config): void {
     if (workspace === undefined) return () => {}
     const dispose = workspace.onReady(() => {
       reporter = new GatewayReporter({
-        gatewayUrl: config.gatewayUrl,
+        gatewayUrl: config.gatewayUrl ?? '',
+        resolveGatewayUrl: () => resolveGatewayUrl(config, onboarding),
         connectorClientId: config.connectorClientId,
         ...config.employeeId === undefined ? {} : { employeeId: config.employeeId },
         bufferPath: config.bufferPath ?? resolveRockDataFile(ctx, 'events.jsonl'),
@@ -162,6 +163,23 @@ export function resolveIdentity(
     connectorClientId: record?.clientId ?? config.connectorClientId,
     ...(record?.employeeId ?? config.employeeId) === undefined ? {} : { employeeId: record?.employeeId ?? config.employeeId },
   }
+}
+
+/**
+ * Resolve the report endpoint URL from the current onboarding record, falling
+ * back to the static config when onboarding is absent or has no base URL. The
+ * record is read on every call so a late-completing onboarding is observed.
+ * @param config - static fallback URL.
+ * @param onboarding - optional onboarding-backed base URL source.
+ * @returns the report endpoint URL to POST batches to.
+ */
+export function resolveGatewayUrl(
+  config: Pick<Config, 'gatewayUrl'>,
+  onboarding: { getRecord(): { baseUrl?: string } | null } | undefined,
+): string {
+  const baseUrl = onboarding?.getRecord()?.baseUrl
+  if (baseUrl === undefined || baseUrl === '') return config.gatewayUrl ?? ''
+  return `${baseUrl}/v1/connectors/report`
 }
 
 /** Resolve one runtime-data file path under `<workspaceRoot>/.rock/`. */
