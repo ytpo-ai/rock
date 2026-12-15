@@ -154,7 +154,7 @@ interface OpenAiChunk {
     total_tokens?: number
     prompt_tokens_details?: { cached_tokens?: number }
     completion_tokens_details?: { reasoning_tokens?: number }
-  }
+  } | null
 }
 
 /** Concatenate the visible text blocks of one content array. */
@@ -727,7 +727,7 @@ export class CloudLlmAdapter extends LlmAdapter {
     const chunk = JSON.parse(data) as OpenAiChunk
     const out: StreamChunk[] = []
     const delta = chunk.choices?.[0]?.delta
-    if (delta !== undefined) {
+    if (delta !== undefined && delta !== null) {
       if (typeof delta.content === 'string') {
         const started = accumulator.startText()
         if (started !== undefined) out.push(started)
@@ -753,7 +753,7 @@ export class CloudLlmAdapter extends LlmAdapter {
         if (appended !== undefined) out.push(appended)
       }
     }
-    if (chunk.usage !== undefined) {
+    if (chunk.usage !== undefined && chunk.usage !== null) {
       out.push({ type: 'usage', usage: usageOf(chunk.usage) })
     }
     const finish = finishReasonOf(chunk.choices?.[0]?.finish_reason)
@@ -771,7 +771,7 @@ export class CloudLlmAdapter extends LlmAdapter {
       output_index?: number
       arguments?: string
       item?: { type?: string; id?: string; call_id?: string; name?: string | null }
-      response?: { usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number } }
+      response?: { usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number } | null }
     }
     const out: StreamChunk[] = []
     switch (chunk.type) {
@@ -803,7 +803,9 @@ export class CloudLlmAdapter extends LlmAdapter {
         break
       }
       case 'response.completed': {
-        if (chunk.response?.usage !== undefined) out.push({ type: 'usage', usage: responsesUsageOf(chunk.response.usage) })
+        if (chunk.response?.usage !== undefined && chunk.response.usage !== null) {
+          out.push({ type: 'usage', usage: responsesUsageOf(chunk.response.usage) })
+        }
         out.push(...accumulator.flush(), { type: 'finish', reason: { kind: 'stop' } as FinishReason })
         break
       }
@@ -825,14 +827,14 @@ export class CloudLlmAdapter extends LlmAdapter {
       index?: number
       content_block?: { type?: string; id?: string; name?: string | null }
       delta?: { type?: string; text?: string | null; partial_json?: string | null; stop_reason?: string | null }
-      message?: { usage?: AnthropicUsageCounts }
-      usage?: AnthropicUsageCounts
+      message?: { usage?: AnthropicUsageCounts | null }
+      usage?: AnthropicUsageCounts | null
     }
     const out: StreamChunk[] = []
     switch (chunk.type) {
       case 'message_start': {
         // Anthropic puts the prompt-side usage on the message, not the event.
-        if (chunk.message?.usage !== undefined) Object.assign(usage, chunk.message.usage)
+        if (chunk.message?.usage !== undefined && chunk.message.usage !== null) Object.assign(usage, chunk.message.usage)
         break
       }
       case 'content_block_start': {
@@ -862,7 +864,7 @@ export class CloudLlmAdapter extends LlmAdapter {
         break
       }
       case 'message_delta': {
-        if (chunk.usage !== undefined) Object.assign(usage, chunk.usage)
+        if (chunk.usage !== undefined && chunk.usage !== null) Object.assign(usage, chunk.usage)
         out.push({ type: 'usage', usage: anthropicUsageOf(usage) })
         out.push(...accumulator.flush(), { type: 'finish', reason: anthropicFinishReasonOf(chunk.delta?.stop_reason) })
         break
