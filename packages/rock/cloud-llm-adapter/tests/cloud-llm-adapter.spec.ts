@@ -114,6 +114,22 @@ describe('CloudLlmAdapter', () => {
     expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'max-tokens' } })
   })
 
+  it('treats null content, reasoning, and tool-call fields as absent deltas', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sseResponse([
+      'data: {"choices":[{"delta":{"content":null,"reasoning_content":null,"tool_calls":[{"index":0,"id":"call_1","function":{"name":"bash","arguments":null}}]},"finish_reason":null}]}',
+      'data: {"choices":[{"delta":{"content":null,"tool_calls":[{"index":0,"id":null,"function":{"name":null,"arguments":"{\\"cmd\\":\\"ls\\"}"}}]},"finish_reason":null}]}',
+      'data: {"choices":[{"delta":{"tool_calls":null},"finish_reason":"tool_calls"}]}',
+    ])))
+
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter().stream(options())) chunks.push(chunk)
+
+    const toolEnd = chunks.find(c => c.type === 'block-end' && c.block.type === 'tool-call')
+    expect(toolEnd).toMatchObject({ block: { type: 'tool-call', id: 'call_1', name: 'bash', arguments: '{"cmd":"ls"}' } })
+    expect(chunks.filter(c => c.type === 'text-delta')).toHaveLength(0)
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'tool-calls' } })
+  })
+
   it('routes each provider to its own baseUrl and apiKey', async () => {
     const fetchMock = vi.fn().mockResolvedValue(sseResponse([
       'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}',

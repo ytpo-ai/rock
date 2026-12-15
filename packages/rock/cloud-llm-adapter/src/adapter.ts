@@ -138,13 +138,13 @@ interface OpenAiTool {
 interface OpenAiChunk {
   choices?: Array<{
     delta?: {
-      content?: string
-      reasoning_content?: string
+      content?: string | null
+      reasoning_content?: string | null
       tool_calls?: Array<{
         index?: number
-        id?: string
-        function?: { name?: string; arguments?: string }
-      }>
+        id?: string | null
+        function?: { name?: string | null; arguments?: string | null } | null
+      }> | null
     }
     finish_reason?: string | null
   }>
@@ -728,27 +728,27 @@ export class CloudLlmAdapter extends LlmAdapter {
     const out: StreamChunk[] = []
     const delta = chunk.choices?.[0]?.delta
     if (delta !== undefined) {
-      if (delta.content !== undefined) {
+      if (typeof delta.content === 'string') {
         const started = accumulator.startText()
         if (started !== undefined) out.push(started)
         const appended = accumulator.appendText(delta.content)
         if (appended !== undefined) out.push(appended)
       }
-      if (delta.reasoning_content !== undefined) {
+      if (typeof delta.reasoning_content === 'string') {
         const started = accumulator.startReasoning()
         if (started !== undefined) out.push(started)
         const appended = accumulator.appendReasoning(delta.reasoning_content)
         if (appended !== undefined) out.push(appended)
       }
       for (const call of delta.tool_calls ?? []) {
-        if (call.id !== undefined) {
+        if (typeof call.id === 'string') {
           const started = accumulator.startToolCall(call.index, call.id)
           if (started !== undefined) out.push(started)
         }
         const appended = accumulator.appendToolCall(call.index, {
-          ...call.id === undefined ? {} : { id: call.id },
-          ...call.function?.name === undefined ? {} : { name: call.function.name },
-          ...call.function?.arguments === undefined ? {} : { argumentsDelta: call.function.arguments },
+          ...typeof call.id === 'string' ? { id: call.id } : {},
+          ...typeof call.function?.name === 'string' ? { name: call.function.name } : {},
+          ...typeof call.function?.arguments === 'string' ? { argumentsDelta: call.function.arguments } : {},
         })
         if (appended !== undefined) out.push(appended)
       }
@@ -767,16 +767,16 @@ export class CloudLlmAdapter extends LlmAdapter {
     if (data === '') return []
     const chunk = JSON.parse(data) as {
       type?: string
-      delta?: string
+      delta?: string | null
       output_index?: number
       arguments?: string
-      item?: { type?: string; id?: string; call_id?: string; name?: string }
+      item?: { type?: string; id?: string; call_id?: string; name?: string | null }
       response?: { usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number } }
     }
     const out: StreamChunk[] = []
     switch (chunk.type) {
       case 'response.output_text.delta': {
-        if (chunk.delta === undefined) break
+        if (typeof chunk.delta !== 'string') break
         const started = accumulator.startText()
         if (started !== undefined) out.push(started)
         const appended = accumulator.appendText(chunk.delta)
@@ -789,7 +789,7 @@ export class CloudLlmAdapter extends LlmAdapter {
           const id = chunk.item.call_id ?? chunk.item.id ?? ''
           const started = accumulator.startToolCall(index, id)
           if (started !== undefined) out.push(started)
-          if (chunk.item.name !== undefined) {
+          if (typeof chunk.item.name === 'string') {
             const appended = accumulator.appendToolCall(index, { name: chunk.item.name })
             if (appended !== undefined) out.push(appended)
           }
@@ -823,8 +823,8 @@ export class CloudLlmAdapter extends LlmAdapter {
     const chunk = JSON.parse(data) as {
       type?: string
       index?: number
-      content_block?: { type?: string; id?: string; name?: string }
-      delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string | null }
+      content_block?: { type?: string; id?: string; name?: string | null }
+      delta?: { type?: string; text?: string | null; partial_json?: string | null; stop_reason?: string | null }
       message?: { usage?: AnthropicUsageCounts }
       usage?: AnthropicUsageCounts
     }
@@ -843,7 +843,7 @@ export class CloudLlmAdapter extends LlmAdapter {
           const index = chunk.index ?? 0
           const started = accumulator.startToolCall(index, chunk.content_block.id ?? '')
           if (started !== undefined) out.push(started)
-          if (chunk.content_block.name !== undefined) {
+          if (typeof chunk.content_block.name === 'string') {
             const appended = accumulator.appendToolCall(index, { name: chunk.content_block.name })
             if (appended !== undefined) out.push(appended)
           }
@@ -851,10 +851,10 @@ export class CloudLlmAdapter extends LlmAdapter {
         break
       }
       case 'content_block_delta': {
-        if (chunk.delta?.type === 'text_delta' && chunk.delta.text !== undefined) {
+        if (chunk.delta?.type === 'text_delta' && typeof chunk.delta.text === 'string') {
           const appended = accumulator.appendText(chunk.delta.text)
           if (appended !== undefined) out.push(appended)
-        } else if (chunk.delta?.type === 'input_json_delta' && chunk.delta.partial_json !== undefined) {
+        } else if (chunk.delta?.type === 'input_json_delta' && typeof chunk.delta.partial_json === 'string') {
           const index = chunk.index ?? 0
           const appended = accumulator.appendToolCall(index, { argumentsDelta: chunk.delta.partial_json })
           if (appended !== undefined) out.push(appended)
