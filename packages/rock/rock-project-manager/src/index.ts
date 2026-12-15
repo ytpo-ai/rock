@@ -88,7 +88,7 @@ export default class RockProjectController extends TypertRemoteService {
   private async sync(): Promise<void> {
     const url = this.resolveProjectsUrl()
     const employeeId = this.resolveEmployeeId()
-    if (url === undefined || url.length === 0 || employeeId.length === 0) return
+    if (url.length === 0 || employeeId.length === 0) return
     try {
       const response = await fetch(`${url}?employeeId=${encodeURIComponent(employeeId)}`)
       if (!response.ok) {
@@ -130,7 +130,7 @@ export default class RockProjectController extends TypertRemoteService {
     const onboarding = this.ctx.get('rockOnboarding') as { getRecord(): { baseUrl: string } | null } | undefined
     const baseUrl = onboarding?.getRecord()?.baseUrl
     if (baseUrl) return `${baseUrl}/v1/connectors/gateway/projects`
-    return this.config.projectsUrl
+    return this.config.projectsUrl ?? ''
   }
 }
 
