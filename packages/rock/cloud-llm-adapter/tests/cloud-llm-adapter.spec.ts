@@ -130,6 +130,21 @@ describe('CloudLlmAdapter', () => {
     expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'tool-calls' } })
   })
 
+  it('ignores null usage and delta fields in streamed chunks', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sseResponse([
+      'data: {"choices":[{"delta":{"content":null},"finish_reason":null}],"usage":null}',
+      'data: {"choices":[{"delta":null,"finish_reason":null}],"usage":null}',
+      'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":null}',
+    ])))
+
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter().stream(options())) chunks.push(chunk)
+
+    expect(chunks.filter(c => c.type === 'text-delta').map(c => (c as { text: string }).text).join('')).toBe('ok')
+    expect(chunks.filter(c => c.type === 'usage')).toHaveLength(0)
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+  })
+
   it('routes each provider to its own baseUrl and apiKey', async () => {
     const fetchMock = vi.fn().mockResolvedValue(sseResponse([
       'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}',
