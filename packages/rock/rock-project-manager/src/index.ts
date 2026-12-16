@@ -1,7 +1,8 @@
 /**
- * Rock project manager plugin: syncs employee-visible Seagull projects and
- * serves the projected rows plus per-workbench working-directory overrides as a
- * Remote service (`ctx.rockProjects`).
+ * Rock project manager plugin: syncs employee-visible Seagull projects (plus
+ * each project's bot-auth key) and serves the projected rows, per-workbench
+ * working-directory overrides, and project enable/disable/rotate-key actions as
+ * a Remote service (`ctx.rockProjects`).
  *
  * ```yaml
  * - id: rock-project-manager
@@ -17,7 +18,15 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { buildProjectRow, buildProjectRows, projectsFrom, type ProjectDirResolver } from './projects.ts'
-import type { ProjectRow } from './types.ts'
+import {
+  keyFingerprint,
+  projectFileContent,
+  readActivations,
+  removeProjectFile,
+  writeActivations,
+  writeProjectFile,
+} from './activation.ts'
+import type { ProjectActivation, ProjectRow } from './types.ts'
 
 export type * from './types.ts'
 
@@ -35,22 +44,30 @@ export interface Config {
 }
 
 /** The rock-workspace service surface the controller reads/writes, structurally typed to avoid a package cycle. */
-interface WorkspaceLike extends ProjectDirResolver {
+interface WorkspaceLike {
   listProjects(): Array<{ id: string; name: string; slug?: string }>
   syncProjects(projects: Array<{ id: string; name: string; slug?: string }>): Array<{ id: string; name: string; slug?: string }>
   setProjectDir(projectId: string, dir: string | null): string
+  defaultProjectDir(projectId: string): string
+  projectDir(projectId: string): string
+  projectDirOverride(projectId: string): string | undefined
+  rockDataDir(): string
 }
 
-/** Remote service carrying the synced project list and directory overrides. */
+/** Remote service carrying the synced project list, directory overrides, and project activation. */
 export default class RockProjectController extends TypertRemoteService {
   static inject = []
   static Config: z<Config> = z.object({
-    projectsUrl: z.string().min(1).default(''),
+    projectsUrl: z.string().default(''),
     employeeId: z.string().min(1).default(''),
     syncIntervalMs: z.number().min(1).default(DEFAULT_SYNC_INTERVAL_MS),
   })
 
   private readonly config: Config
+  /** Latest synced bot-auth key per project id (secret, in-memory only). */
+  private readonly projectSecrets = new Map<string, string>()
+  /** Cached activation state; lazily read from the workspace `.rock` data directory. */
+  private activations: Map<string, ProjectActivation> | null = null
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'rockProjects')
@@ -69,7 +86,7 @@ export default class RockProjectController extends TypertRemoteService {
     await this.sync()
     const workspace = this.workspace()
     if (workspace === undefined) return []
-    return buildProjectRows(workspace.listProjects(), workspace)
+    return buildProjectRows(workspace.listProjects(), this.resolver(workspace))
   }
 
   /** Set (or clear, with `null`) a project's working-directory override; returns the updated row. */
@@ -81,10 +98,85 @@ export default class RockProjectController extends TypertRemoteService {
       throw new RemoteError('rockProjects/unknown', `no project with id "${projectId}"`, {})
     }
     workspace.setProjectDir(projectId, dir)
-    return buildProjectRow(project, workspace)
+    return buildProjectRow(project, this.resolver(workspace))
   }
 
-  /** Fetch employee-visible projects and mirror them into the local workspace. */
+  /** Enable a project: write `.seagull/project.json` (0600) and record activation. Idempotent. */
+  @Remote
+  async enableProject(projectId: string): Promise<ProjectRow> {
+    await this.sync()
+    const workspace = this.requireWorkspace()
+    const project = workspace.listProjects().find(entry => entry.id === projectId)
+    if (project === undefined) {
+      throw new RemoteError('rockProjects/unknown', `no project with id "${projectId}"`, {})
+    }
+    const key = this.projectSecrets.get(projectId)
+    if (key === undefined || key.length === 0) {
+      throw new RemoteError('rockProjects/invalid', `project "${projectId}" has no botAuthKey from connector sync`, {})
+    }
+    const dir = workspace.projectDir(projectId)
+    writeProjectFile(dir, projectFileContent(project, this.resolveBaseUrl(), key))
+    this.mutateActivations(map => map.set(projectId, {
+      projectId,
+      enabled: true,
+      activatedAt: new Date().toISOString(),
+      keyId: keyFingerprint(key),
+    }))
+    return buildProjectRow(project, this.resolver(workspace))
+  }
+
+  /** Disable a project: remove `.seagull/project.json` (history stays) and persist the disabled state. */
+  @Remote
+  disableProject(projectId: string): ProjectRow {
+    const workspace = this.requireWorkspace()
+    const project = workspace.listProjects().find(entry => entry.id === projectId)
+    if (project === undefined) {
+      throw new RemoteError('rockProjects/unknown', `no project with id "${projectId}"`, {})
+    }
+    removeProjectFile(this.effectiveDir(workspace, projectId))
+    const previous = this.activationsForRead().get(projectId)
+    this.mutateActivations(map => map.set(projectId, {
+      projectId,
+      enabled: false,
+      activatedAt: previous?.activatedAt ?? new Date().toISOString(),
+      keyId: previous?.keyId ?? '',
+    }))
+    return buildProjectRow(project, this.resolver(workspace))
+  }
+
+  /**
+   * Re-apply the freshly synced botAuthKey to an enabled project's secret file.
+   * After the cloud side rotates a key, the next sync delivers the new key and
+   * this rewrites `.seagull/project.json` so the old key stops working locally.
+   */
+  @Remote
+  async rotateBotAuthKey(projectId: string): Promise<ProjectRow> {
+    await this.sync()
+    const workspace = this.requireWorkspace()
+    const project = workspace.listProjects().find(entry => entry.id === projectId)
+    if (project === undefined) {
+      throw new RemoteError('rockProjects/unknown', `no project with id "${projectId}"`, {})
+    }
+    const activation = this.activationsForRead().get(projectId)
+    if (activation === undefined || !activation.enabled) {
+      throw new RemoteError('rockProjects/notEnabled', `project "${projectId}" is not enabled`, {})
+    }
+    const key = this.projectSecrets.get(projectId)
+    if (key === undefined || key.length === 0) {
+      throw new RemoteError('rockProjects/invalid', `project "${projectId}" has no botAuthKey from connector sync`, {})
+    }
+    const dir = this.effectiveDir(workspace, projectId)
+    writeProjectFile(dir, projectFileContent(project, this.resolveBaseUrl(), key))
+    this.mutateActivations(map => map.set(projectId, {
+      projectId,
+      enabled: true,
+      activatedAt: activation.activatedAt,
+      keyId: keyFingerprint(key),
+    }))
+    return buildProjectRow(project, this.resolver(workspace))
+  }
+
+  /** Fetch employee-visible projects and mirror them (id/name/slug) into the local workspace. */
   private async sync(): Promise<void> {
     const url = this.resolveProjectsUrl()
     const employeeId = this.resolveEmployeeId()
@@ -96,11 +188,54 @@ export default class RockProjectController extends TypertRemoteService {
         return
       }
       const projects = projectsFrom(await response.json())
-      this.workspace()?.syncProjects(projects)
+      this.projectSecrets.clear()
+      for (const project of projects) {
+        if (project.botAuthKey !== undefined) this.projectSecrets.set(project.id, project.botAuthKey)
+      }
+      this.workspace()?.syncProjects(projects.map(({ botAuthKey: _ignored, ...rest }) => rest))
       this.ctx.logger.info(`rock-project-manager: synced ${projects.length} project(s)`)
     } catch (error) {
       this.ctx.logger.warn(`rock-project-manager: projects sync failed for ${url}: ${messageOf(error)}`)
     }
+  }
+
+  /** A resolver folding the workspace directory facts with the local activation state. */
+  private resolver(workspace: WorkspaceLike): ProjectDirResolver {
+    return {
+      defaultProjectDir: projectId => workspace.defaultProjectDir(projectId),
+      projectDir: projectId => workspace.projectDir(projectId),
+      projectDirOverride: projectId => workspace.projectDirOverride(projectId),
+      isProjectEnabled: projectId => this.activationsForRead().get(projectId)?.enabled ?? false,
+    }
+  }
+
+  /** The effective (override or default) project directory without creating a skeleton. */
+  private effectiveDir(workspace: WorkspaceLike, projectId: string): string {
+    const override = workspace.projectDirOverride(projectId)
+    return override !== undefined && override.trim().length > 0 ? override : workspace.defaultProjectDir(projectId)
+  }
+
+  /** The cached activation map, read from the workspace `.rock` data directory on first use. */
+  private activationsForRead(): Map<string, ProjectActivation> {
+    if (this.activations !== null) return this.activations
+    const workspace = this.workspace()
+    if (workspace === undefined) return new Map()
+    let dataDir: string
+    try {
+      dataDir = workspace.rockDataDir()
+    } catch {
+      return new Map()
+    }
+    this.activations = new Map(Object.entries(readActivations(dataDir)))
+    return this.activations
+  }
+
+  /** Apply a mutation to the activation map and persist it to the workspace `.rock` data directory. */
+  private mutateActivations(mutate: (map: Map<string, ProjectActivation>) => void): void {
+    const workspace = this.requireWorkspace()
+    const map = this.activationsForRead()
+    mutate(map)
+    writeActivations(workspace.rockDataDir(), Object.fromEntries(map))
   }
 
   /** The optional workspace service, structurally typed to avoid a package cycle. */
@@ -129,9 +264,22 @@ export default class RockProjectController extends TypertRemoteService {
   private resolveProjectsUrl(): string {
     const onboarding = this.ctx.get('rockOnboarding') as { getRecord(): { baseUrl: string } | null } | undefined
     const baseUrl = onboarding?.getRecord()?.baseUrl
-    if (baseUrl) return `${baseUrl}/v1/connectors/gateway/projects`
+    if (baseUrl) return `${trimTrailingSlash(baseUrl)}/v1/connectors/gateway/projects`
     return this.config.projectsUrl ?? ''
   }
+
+  /** Resolve the Seagull base URL written into `.seagull/project.json`. */
+  private resolveBaseUrl(): string {
+    const onboarding = this.ctx.get('rockOnboarding') as { getRecord(): { baseUrl: string } | null } | undefined
+    const baseUrl = onboarding?.getRecord()?.baseUrl
+    if (baseUrl) return trimTrailingSlash(baseUrl)
+    return trimTrailingSlash(this.config.projectsUrl ?? '').replace(/\/v1\/connectors\/gateway\/projects$/, '')
+  }
+}
+
+/** Remove trailing slashes from a URL string. */
+function trimTrailingSlash(value: string): string {
+  return value.trim().replace(/\/+$/, '')
 }
 
 /** A safe, secret-free diagnostic for an unknown thrown value. */
@@ -143,7 +291,7 @@ function messageOf(error: unknown): string {
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    /** The project-management Remote (sync + per-project directory overrides). */
+    /** The project-management Remote (sync + per-project directory overrides + activation). */
     rockProjects: RockProjectController
   }
 }

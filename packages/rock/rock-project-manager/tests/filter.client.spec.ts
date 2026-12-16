@@ -5,7 +5,7 @@ import type { ProjectRow } from '../src/types.ts'
 /** Build a minimal panel row. */
 function row(id: string, name: string, slug?: string): ProjectRow {
   const dirName = slug ?? id
-  return { id, name, ...(slug === undefined ? {} : { slug }), dir: `/root/projects/${dirName}`, defaultDir: `/root/projects/${dirName}`, hasOverride: false }
+  return { id, name, ...(slug === undefined ? {} : { slug }), dir: `/root/projects/${dirName}`, defaultDir: `/root/projects/${dirName}`, hasOverride: false, enabled: false }
 }
 
 describe('filterProjects', () => {
@@ -30,7 +30,7 @@ describe('filterProjects', () => {
 describe('projectDirLabel', () => {
   it('shows the absolute path for an overridden directory', () => {
     const overridden: ProjectRow = {
-      id: 'p1', name: 'Life Script', slug: 'life-script', dir: '/custom/life-script', defaultDir: '/root/projects/life-script', hasOverride: true,
+      id: 'p1', name: 'Life Script', slug: 'life-script', dir: '/custom/life-script', defaultDir: '/root/projects/life-script', hasOverride: true, enabled: false,
     }
     expect(projectDirLabel(overridden)).toBe('/custom/life-script')
   })

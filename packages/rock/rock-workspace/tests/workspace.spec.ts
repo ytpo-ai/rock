@@ -24,7 +24,7 @@ describe('WorkspaceService', () => {
 
       const state = service.ensureInitialized()
       expect(state.rootPath).toBe(resolve(join(dir, 'default-root')))
-      expect(existsSync(join(state.rootPath, '.tasks'))).toBe(true)
+      expect(existsSync(join(state.rootPath, '.seagull', 'tasks'))).toBe(true)
       expect(existsSync(join(state.rootPath, 'projects'))).toBe(true)
     } finally {
       await rm(dir, { recursive: true, force: true })
@@ -58,12 +58,12 @@ describe('WorkspaceService', () => {
     }
   })
 
-  it('migrates legacy tasks/ directories to .tasks/ on load', async () => {
+  it('migrates legacy tasks/ and .tasks/ directories into .seagull/tasks/ on load', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'rock-workspace-'))
     try {
       const root = resolve(join(dir, 'my-root'))
 
-      // Simulate a workspace persisted by the previous `tasks/` naming.
+      // Simulate a workspace persisted by the previous `tasks/` and `.tasks/` naming.
       mkdirSync(join(dir, '.rock'), { recursive: true })
       writeFileSync(
         join(dir, '.rock', 'workspace.json'),
@@ -72,6 +72,8 @@ describe('WorkspaceService', () => {
       )
       mkdirSync(join(root, 'tasks'), { recursive: true })
       writeFileSync(join(root, 'tasks', 'global.jsonl'), '{"type":"task"}\n', 'utf8')
+      mkdirSync(join(root, '.tasks'), { recursive: true })
+      writeFileSync(join(root, '.tasks', 'hidden-global.jsonl'), '{"type":"task"}\n', 'utf8')
       mkdirSync(join(root, 'projects', 'proj-a', 'tasks'), { recursive: true })
       writeFileSync(join(root, 'projects', 'proj-a', 'tasks', 'project.jsonl'), '{"type":"task"}\n', 'utf8')
 
@@ -81,11 +83,13 @@ describe('WorkspaceService', () => {
         legacyDataDir: join(dir, 'legacy-rock'),
       })
 
-      expect(existsSync(join(root, '.tasks', 'global.jsonl'))).toBe(true)
+      expect(existsSync(join(root, '.seagull', 'tasks', 'global.jsonl'))).toBe(true)
+      expect(existsSync(join(root, '.seagull', 'tasks', 'hidden-global.jsonl'))).toBe(true)
       expect(existsSync(join(root, 'tasks'))).toBe(false)
-      expect(existsSync(join(root, 'projects', 'proj-a', '.tasks', 'project.jsonl'))).toBe(true)
+      expect(existsSync(join(root, '.tasks'))).toBe(false)
+      expect(existsSync(join(root, 'projects', 'proj-a', '.seagull', 'tasks', 'project.jsonl'))).toBe(true)
       expect(existsSync(join(root, 'projects', 'proj-a', 'tasks'))).toBe(false)
-      expect(revived.resolveTaskPath('global')).toBe(join(root, '.tasks', 'global.jsonl'))
+      expect(revived.resolveTaskPath('global')).toBe(join(root, '.seagull', 'tasks', 'global.jsonl'))
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -164,9 +168,9 @@ describe('WorkspaceService', () => {
     const { dir, service } = await makeService()
     try {
       const root = service.ensureInitialized().rootPath
-      expect(service.resolveTaskPath('task-1')).toBe(join(root, '.tasks', 'task-1.jsonl'))
+      expect(service.resolveTaskPath('task-1')).toBe(join(root, '.seagull', 'tasks', 'task-1.jsonl'))
       expect(service.resolveTaskPath('task-2', 'proj-a')).toBe(
-        join(root, 'projects', 'proj-a', '.tasks', 'task-2.jsonl'),
+        join(root, 'projects', 'proj-a', '.seagull', 'tasks', 'task-2.jsonl'),
       )
     } finally {
       await rm(dir, { recursive: true, force: true })
@@ -180,11 +184,11 @@ describe('WorkspaceService', () => {
       service.syncProjects([{ id: 'proj-a', name: 'Project A', slug: 'project-a' }])
 
       expect(service.resolveTaskPath('task-2', 'proj-a')).toBe(
-        join(root, 'projects', 'project-a', '.tasks', 'task-2.jsonl'),
+        join(root, 'projects', 'project-a', '.seagull', 'tasks', 'task-2.jsonl'),
       )
       expect(service.resolveProjectDir('proj-a')).toBe(join(root, 'projects', 'project-a'))
       expect(existsSync(join(root, 'projects', 'project-a'))).toBe(true)
-      expect(existsSync(join(root, 'projects', 'project-a', '.tasks'))).toBe(true)
+      expect(existsSync(join(root, 'projects', 'project-a', '.seagull', 'tasks'))).toBe(true)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -208,7 +212,7 @@ describe('WorkspaceService', () => {
       const projects = [{ id: 'proj-a', name: 'Project A' }]
       service.syncProjects(projects)
 
-      expect(existsSync(join(root, 'projects', 'proj-a', '.tasks'))).toBe(true)
+      expect(existsSync(join(root, 'projects', 'proj-a', '.seagull', 'tasks'))).toBe(true)
       expect(service.listProjects()).toEqual(projects)
 
       // The mirrored list persists under the workspace runtime data directory.
@@ -255,9 +259,9 @@ describe('WorkspaceService', () => {
       expect(service.projectDirOverride('proj-a')).toBe(resolve(override))
       expect(service.resolveProjectDir('proj-a')).toBe(resolve(override))
       expect(service.resolveTaskPath('task-2', 'proj-a')).toBe(
-        join(resolve(override), '.tasks', 'task-2.jsonl'),
+        join(resolve(override), '.seagull', 'tasks', 'task-2.jsonl'),
       )
-      expect(existsSync(join(resolve(override), '.tasks'))).toBe(true)
+      expect(existsSync(join(resolve(override), '.seagull', 'tasks'))).toBe(true)
       // Default directory remains computed, not used for this project.
       expect(service.defaultProjectDir('proj-a')).toBe(join(root, 'projects', 'project-a'))
     } finally {

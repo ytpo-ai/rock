@@ -1,17 +1,20 @@
 /**
  * Durable Rock workspace store: owns the local employee workspace root and the
- * task archive skeleton (`.tasks/` + `projects/<projectId>/.tasks/`). The
+ * task archive skeleton (`.seagull/tasks/` + `projects/<projectId>/.seagull/tasks/`). The
  * workspace pointer persists in the Harness home (`~/.rock`), while the runtime
  * data directory (`.rock/`) and the mirrored project list live under the
  * workspace root.
  *
  * @module @ytpo-ai/rock-workspace/service
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { ProjectDirOverrides, WorkspaceProject, WorkspaceState } from './types.ts'
+
+/** Directory name of the per-task archive tree (`.seagull/tasks`), after REQ-0239 migration. */
+const TASKS_DIR = join('.seagull', 'tasks')
 
 /** Pre-anchor workspace pointer location (repo-relative), migrated into the Harness home on first load. */
 const LEGACY_WORKSPACE_PATH = '../.rock/workspace.json'
@@ -111,11 +114,11 @@ export class WorkspaceService {
     const next: WorkspaceState = { rootPath: absolute, initializedAt: new Date().toISOString() }
     this.state = next
     persistState(this.options.workspacePath, next)
-    // Migrate any legacy `tasks/` tree before creating `.tasks/`, so a re-point
-    // to an existing directory keeps its history instead of stranding it.
+    // Migrate any legacy `tasks/`/`.tasks/` tree before creating `.seagull/tasks/`,
+    // so a re-point to an existing directory keeps its history instead of stranding it.
     this.migrateLegacyTasks()
     mkdirSync(join(absolute, ROCK_DATA_DIR), { recursive: true })
-    mkdirSync(join(absolute, '.tasks'), { recursive: true })
+    mkdirSync(join(absolute, TASKS_DIR), { recursive: true })
     mkdirSync(join(absolute, 'projects'), { recursive: true })
     this.migrateLegacyData()
     this.notifyReady()
@@ -133,9 +136,9 @@ export class WorkspaceService {
     const root = this.requireRoot()
     assertSegment(taskId, 'taskId')
     if (projectId) {
-      return join(this.effectiveProjectDir(projectId), '.tasks', `${taskId}.jsonl`)
+      return join(this.effectiveProjectDir(projectId), TASKS_DIR, `${taskId}.jsonl`)
     }
-    return join(root, '.tasks', `${taskId}.jsonl`)
+    return join(root, TASKS_DIR, `${taskId}.jsonl`)
   }
 
   /** Absolute project workspace directory for a task's owning project (created when absent). */
@@ -149,10 +152,10 @@ export class WorkspaceService {
     return join(root, 'projects', this.projectDirName(projectId))
   }
 
-  /** The effective project directory (override wins, else the default), created with a `.tasks/` skeleton. */
+  /** The effective project directory (override wins, else the default), created with a `.seagull/tasks/` skeleton. */
   projectDir(projectId: string): string {
     const dir = this.effectiveProjectDir(projectId)
-    mkdirSync(join(dir, '.tasks'), { recursive: true })
+    mkdirSync(join(dir, TASKS_DIR), { recursive: true })
     return dir
   }
 
@@ -178,19 +181,21 @@ export class WorkspaceService {
     } else {
       const absolute = resolve(expandHome(trimmed))
       this.dirs.set(projectId, absolute)
-      mkdirSync(join(absolute, '.tasks'), { recursive: true })
+      migrateTasksDir(absolute)
+      mkdirSync(join(absolute, TASKS_DIR), { recursive: true })
     }
     persistProjectDirs(this.rockDataDir(), Object.fromEntries(this.dirs))
     return this.projectDir(projectId)
   }
 
-  /** Mirror the cloud project list as `projects/<dir>/.tasks/` directories. */
+  /** Mirror the cloud project list as `projects/<dir>/.seagull/tasks/` directories. */
   syncProjects(projects: WorkspaceProject[]): WorkspaceProject[] {
     const root = this.requireRoot()
     for (const project of projects) {
       const dir = project.slug?.trim() || project.id
       assertSegment(dir, 'projectDir')
-      mkdirSync(join(root, 'projects', dir, '.tasks'), { recursive: true })
+      migrateTasksDir(join(root, 'projects', dir))
+      mkdirSync(join(root, 'projects', dir, TASKS_DIR), { recursive: true })
     }
     this.projects = projects
     persistProjects(this.rockDataDir(), projects)
@@ -255,7 +260,7 @@ export class WorkspaceService {
     }
   }
 
-  /** Rename legacy `tasks/` directories to `.tasks/` (idempotent, keeps existing history). */
+  /** Migrate legacy `tasks/` and `.tasks/` trees into `.seagull/tasks/` (idempotent, keeps existing history). */
   private migrateLegacyTasks(): void {
     const root = this.state?.rootPath
     if (root === undefined) return
@@ -320,11 +325,32 @@ function expandHome(p: string): string {
   return p
 }
 
-/** Rename a directory's legacy `tasks/` child to `.tasks/` when the target is absent. */
+/** Migrate a directory's legacy `tasks/` and `.tasks/` archive files into `.seagull/tasks/` (idempotent). */
 function migrateTasksDir(dir: string): void {
-  const legacy = join(dir, 'tasks')
-  const target = join(dir, '.tasks')
-  if (existsSync(legacy) && !existsSync(target)) renameSync(legacy, target)
+  const target = join(dir, TASKS_DIR)
+  for (const legacyName of ['tasks', '.tasks']) {
+    migrateTaskFiles(join(dir, legacyName), target)
+  }
+}
+
+/** Move every `.jsonl` archive file from `src` into `target`, preserving history and never overwriting. */
+function migrateTaskFiles(src: string, target: string): void {
+  if (!existsSync(src) || !statSync(src).isDirectory()) return
+  mkdirSync(target, { recursive: true })
+  for (const name of readdirSync(src)) {
+    if (!name.endsWith('.jsonl')) continue
+    const from = join(src, name)
+    const to = join(target, name)
+    if (existsSync(to)) unlinkSync(from)
+    else renameSync(from, to)
+  }
+  // Remove the legacy directory once empty; non-jsonl leftovers keep it in place.
+  try {
+    rmdirSync(src)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== 'ENOTEMPTY' && code !== 'ENOENT') throw error
+  }
 }
 
 /** Move one file into the target directory, replacing any existing file (cross-device safe). */

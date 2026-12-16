@@ -7,11 +7,11 @@ kind: "package-reference"
 
 ## Summary
 
-Syncs the employee-visible Seagull project list (`GET /v1/connectors/gateway/projects`) into the local workspace and serves a console panel (`rock-projects`) listing each project with its local working directory. A project runs in its default directory `<workspaceRoot>/projects/<slug|id>` unless the workbench sets a per-project directory override, persisted in `project-dirs.json` beside the workspace state.
+Syncs the employee-visible Seagull project list (`GET /v1/connectors/gateway/projects`, now including each project's `botAuthKey`) into the local workspace and serves a console panel (`rock-projects`) listing each project with its local working directory. A project runs in its default directory `<workspaceRoot>/projects/<slug|id>` unless the workbench sets a per-project directory override, persisted in `project-dirs.json` beside the workspace state. Enabling a project writes the secret `.seagull/project.json` (0600, gitignored) from the synced key; disabling removes it, and rotating re-applies the freshly synced key after a cloud-side rotation.
 
 ## Use this package
 
-Mount it and read the Remote through `ctx.rockProjects` (Host) or `remote.rockProjects` (Client). Call `listProjects()` to sync and list projects, and `setProjectDir(projectId, dir | null)` to set or clear a directory override.
+Mount it and read the Remote through `ctx.rockProjects` (Host) or `remote.rockProjects` (Client). Call `listProjects()` to sync and list projects, `setProjectDir(projectId, dir | null)` to set or clear a directory override, and `enableProject(projectId)` / `disableProject(projectId)` / `rotateBotAuthKey(projectId)` to manage a project's local credential.
 
 ```yaml
 - id: rock-project-manager
