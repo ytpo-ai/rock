@@ -34,7 +34,7 @@ export interface RockLlmRelayOptions {
   resolveAgentBotId?: (routeKey: string) => string | undefined
   /** Resolve the routed bot's owning project and number for the project token gate. */
   resolveBotScope?: (agentBotId: string) => ProjectBotScope | undefined
-  /** Resolve local project enablement and the bot-auth key used for token verification. */
+  /** Resolve the project bot-auth key used for token verification (independent of enable/disable). */
   resolveProjectAuth?: (projectId: string) => ProjectAuth | undefined
   /** Project token time-to-live in milliseconds (default 24h). */
   projectTokenTtlMs?: number
@@ -79,13 +79,13 @@ export interface ProjectBotScope {
   no?: string
 }
 
-/** Local project enablement and bot-auth key used to verify project tokens. */
+/** Local project bot-auth key used to verify project tokens. */
 export interface ProjectAuth {
   /** Project id (Mongo ObjectId hex). */
   projectId: string
-  /** Whether the project is enabled locally. */
+  /** Whether the project file is written (informational; not an auth gate). */
   enabled: boolean
-  /** Project bot-auth root key; present only while the project is enabled and readable. */
+  /** Project bot-auth root key; present whenever the file or synced key is readable. */
   botAuthKey?: string
 }
 
@@ -102,7 +102,7 @@ export interface ProjectTokenClaim {
 }
 
 /** Rejection code returned by the project token gate and stored in the forward log. */
-export type ProjectTokenRejectionCode = 'project_token_required' | 'project_token_invalid' | 'project_disabled'
+export type ProjectTokenRejectionCode = 'project_token_required' | 'project_token_invalid'
 
 /** Cached project-token validation state for one (session id, agent bot id). */
 export interface SessionBinding {

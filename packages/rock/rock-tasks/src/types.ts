@@ -194,6 +194,6 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'rockTasks/runFailed': Record<string, never>
     'rockTasks/launchFailed': Record<string, never>
     'rockTasks/botNotAllowed': Record<string, never>
-    'rockTasks/projectNotEnabled': Record<string, never>
+    'rockTasks/projectKeyUnavailable': Record<string, never>
   }
 }

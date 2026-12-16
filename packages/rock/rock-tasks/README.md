@@ -5,7 +5,7 @@ Rock task console for the `rock` profile's web surface. Polls the Seagull task q
 ## What it does
 
 - Host half: polls the tasks endpoint and exposes a read-only `listTasks()` Remote.
-- Host half dispatch (`runTask`): verifies the bot's project against the task's project (project bots only run their own project's tasks; global bots may run both), requires the project to be enabled, and appends a short-lived project token marker to the launched task prompt so the relay admits the project bot.
+- Host half dispatch (`runTask`): verifies the bot's project against the task's project (project bots only run their own project's tasks; global bots may run both), requires the project key to be readable, and appends a short-lived project token marker to the launched task prompt so the relay admits the project bot.
 - Browser half: registers the "Overview" (default landing) and "Tasks" sidebar entries plus their panels.
 
 ## Model Experience

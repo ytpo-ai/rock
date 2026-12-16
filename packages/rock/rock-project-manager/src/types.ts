@@ -43,7 +43,7 @@ export interface SyncedProject {
 export interface ProjectActivation {
   /** Project id (Mongo ObjectId hex). */
   projectId: string
-  /** Whether the project is enabled (its `.seagull/project.json` is written). */
+  /** Whether the project file is written (informational; no longer an auth gate). */
   enabled: boolean
   /** ISO-8601 timestamp of the last enable (or re-enable) action. */
   activatedAt: string
@@ -53,15 +53,16 @@ export interface ProjectActivation {
 
 /**
  * Auth facts for one project, resolved host-side for the relay token gate and
- * task dispatcher. The key is present only for an enabled project; it never
- * crosses a Remote endpoint.
+ * task dispatcher. The key is present whenever a secret file or synced
+ * connector key is readable, independent of `enabled`; it never crosses a
+ * Remote endpoint.
  */
 export interface ProjectAuth {
   /** Project id (Mongo ObjectId hex). */
   projectId: string
-  /** Whether the project is enabled locally. */
+  /** Whether the project file is written (informational; not an auth gate). */
   enabled: boolean
-  /** Project bot-auth root key, present when the enabled project's secret file is readable. */
+  /** Project bot-auth root key, present when the file or synced key is readable. */
   botAuthKey?: string
 }
 

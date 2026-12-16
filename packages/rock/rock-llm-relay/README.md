@@ -47,10 +47,10 @@ Rock ConnectorClient 的 LLM 内网转发端点（D-034）。外部工具（Code
 ```
 
 - 标记由 `seagull-bot-token --bot <no>` 在项目工作目录生成；签名是 `HMAC-SHA256(botAuthKey, "<projectId>|<botNo>|<epochMs>")`。
-- relay 扫描 `system`/`messages`/`input`（chat-completions、Anthropic、responses，含文本与工具结果）前 N 条消息，校验 project 存在且已启用、key 匹配、HMAC、`token.bot` 等于路由 bot、时间戳在 TTL（含时钟偏差）内。
+- relay 扫描 `system`/`messages`/`input`（chat-completions、Anthropic、responses，含文本与工具结果）前 N 条消息，校验 project 的 key 可读（`.seagull/project.json` 优先、云端同步 key 兜底）、HMAC、`token.bot` 等于路由 bot、时间戳在 TTL（含时钟偏差）内。
 - 项目 bot 无 token 且上下文无身份 skill → 立即拒绝（401 `project_token_required`）；有身份 skill → 最多宽限 `projectTokenGraceRequests` 次请求，超限仍无有效 token 则拒绝。
 - 全局 bot 无 token 放行；带 token 时同样校验，通过后转发 header `x-seagull-project-id` 声明工作项目。项目 bot 校验通过后同样声明该 header。
-- 校验成功按 `(agentBotId, sessionId)` 缓存，同一会话后续请求不再重复校验。拒绝响应是 OpenAI/Anthropic 兼容错误体，并记一条带 `error` 的转发日志。项目未启用返回 403 `project_disabled`，无效/过期/归属不符返回 401 `project_token_invalid`。
+- 校验成功按 `(agentBotId, sessionId)` 缓存，同一会话后续请求不再重复校验。拒绝响应是 OpenAI/Anthropic 兼容错误体，并记一条带 `error` 的转发日志。key 不可读 / 无效 / 过期 / 归属不符返回 401 `project_token_invalid`。
 
 ## 路由与溯源
 
@@ -77,4 +77,4 @@ Rock ConnectorClient 的 LLM 内网转发端点（D-034）。外部工具（Code
 - 云端认领校验（`seat_claims[agentId]==employeeId`）依赖 REQ-002 `seat_claims`，本插件只注入溯源。
 - 多一跳 + Rock 单点（127.0.0.1 回环，延迟可忽略）。
 - 本地 key 明文落盘（与 `connector-key.json` 一致），不写入日志。
-- 项目 token 会话缓存仅在内存中：relay 重启后依赖「早轮消息仍含 token + TTL」重验；同一会话校验成功后，项目停用或 key 轮换要等会话结束才重新生效。
+- 项目 token 会话缓存仅在内存中：relay 重启后依赖「早轮消息仍含 token + TTL」重验；同一会话校验成功后，key 轮换要等会话结束才重新生效。

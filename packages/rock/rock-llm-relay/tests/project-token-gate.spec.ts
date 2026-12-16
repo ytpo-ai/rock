@@ -185,7 +185,7 @@ describe('RockLlmRelay project token gate', () => {
     expect(((forward.mock.calls[1]![1] as RequestInit).headers as Headers).get('x-seagull-project-id')).toBe(PROJECT)
   })
 
-  it('rejects invalid signatures, mismatched bots, expired tokens, and disabled projects', async () => {
+  it('rejects invalid signatures, mismatched bots, expired tokens, and missing keys', async () => {
     const { server } = makeRelay()
     const port = await server.start()
     const cases: Array<{ name: string; bot: string; token: string; status: number; code: string }> = [
@@ -198,7 +198,7 @@ describe('RockLlmRelay project token gate', () => {
         status: 401,
         code: 'project_token_invalid',
       },
-      { name: 'disabled project', bot: 'bot-off', token: marker('proj-off', BOT_NO, 'sk-proj-off-key'), status: 403, code: 'project_disabled' },
+      { name: 'missing key', bot: 'bot-off', token: marker('proj-off', BOT_NO, 'sk-proj-off-key'), status: 401, code: 'project_token_invalid' },
     ]
     for (const testCase of cases) {
       const response = await post(

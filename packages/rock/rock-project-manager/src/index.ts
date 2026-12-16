@@ -105,32 +105,56 @@ export default class RockProjectController extends TypertRemoteService {
   }
 
   /**
-   * Resolve the project's local enablement and bot-auth key for host-side
-   * consumers (the relay token gate and task dispatcher). Not a Remote method:
-   * the key must never be sent to the browser.
+   * Resolve the project's bot-auth key for host-side consumers (the relay token
+   * gate, the task dispatcher, and the deploy token). The key is read from the
+   * project secret file first, then from the synced connector key, and is
+   * returned whenever either is readable — independent of the enable/disable
+   * toggle, which no longer gates Rock delegation. Not a Remote method: the key
+   * must never be sent to the browser.
    * @param projectId - Project id to resolve.
-   * @returns the enablement and readable key, or `undefined` before the workspace exists.
+   * @returns the enablement flag (informational) and readable key, or `undefined` before the workspace exists.
    */
   resolveProjectAuth(projectId: string): ProjectAuth | undefined {
     const workspace = this.workspace()
     if (workspace === undefined) return undefined
     const activation = this.activationsForRead().get(projectId)
-    if (activation === undefined || !activation.enabled) return { projectId, enabled: false }
     const file = readProjectAuthFile(this.effectiveDir(workspace, projectId))
     const synced = this.projectSecrets.get(projectId)
     const key = file === null ? synced : file.projectId === projectId ? file.botAuthKey : undefined
     return {
       projectId,
-      enabled: true,
+      enabled: activation?.enabled ?? false,
       ...(key === undefined || key.length === 0 ? {} : { botAuthKey: key }),
     }
   }
 
   /**
+   * Ensure a project's secret file exists, writing it from the synced connector
+   * key when missing. Idempotent and non-gating: the deploy flow calls this so
+   * a project bot can be deployed regardless of the enable/disable toggle.
+   * @param projectId - Project id to ensure the secret file for.
+   */
+  ensureProjectFile(projectId: string): void {
+    const workspace = this.workspace()
+    if (workspace === undefined) return
+    const project = workspace.listProjects().find(entry => entry.id === projectId)
+    if (project === undefined) return
+    const dir = this.effectiveDir(workspace, projectId)
+    const existing = readProjectAuthFile(dir)
+    if (existing !== null && existing.projectId === projectId) return
+    const key = this.projectSecrets.get(projectId)
+    if (key === undefined || key.length === 0) {
+      this.ctx.logger.warn(`rock-project-manager: cannot ensure project file for "${projectId}" (no synced botAuthKey)`)
+      return
+    }
+    writeProjectFile(dir, projectFileContent(project, this.resolveBaseUrl(), key))
+  }
+
+  /**
    * Build a project token marker for a project bot (host-side, for Rock-driven
    * deploy/debug flows). Not a Remote method: the key must never be sent to the
-   * browser. Returns `undefined` when the project is not enabled, has no
-   * readable key, or the bot has no 工号.
+   * browser. Returns `undefined` when no readable key exists or the bot has no
+   * 工号.
    * @param projectId - Project id the token is issued for.
    * @param botNo - Bot number (工号) the token is issued for.
    * @param now - Issue timestamp in epoch milliseconds; defaults to `Date.now()`.
@@ -140,7 +164,7 @@ export default class RockProjectController extends TypertRemoteService {
     const no = botNo.trim()
     if (no.length === 0) return undefined
     const auth = this.resolveProjectAuth(projectId)
-    if (auth === undefined || !auth.enabled || auth.botAuthKey === undefined || auth.botAuthKey.length === 0) return undefined
+    if (auth === undefined || auth.botAuthKey === undefined || auth.botAuthKey.length === 0) return undefined
     return buildProjectTokenMarker(projectId, no, auth.botAuthKey, now)
   }
 

@@ -142,7 +142,7 @@ export interface ProjectTokenVerification {
 }
 
 /**
- * Verify one parsed project-token claim: bot binding, project enablement, time
+ * Verify one parsed project-token claim: bot binding, key availability, time
  * window, and the HMAC over `<projectId>|<botNo>|<ts>`.
  * @param claim - Parsed marker claim.
  * @param options - Routed bot scope, project auth resolver, and token timing.
@@ -163,10 +163,7 @@ export function verifyProjectTokenClaim(
     return invalidProjectToken('token project does not match bot project')
   }
   const auth = options.resolveProjectAuth(claim.projectId)
-  if (auth === undefined || !auth.enabled) {
-    return { valid: false, code: 'project_disabled', reason: 'project is not enabled' }
-  }
-  if (auth.botAuthKey === undefined || auth.botAuthKey.length === 0) {
+  if (auth === undefined || auth.botAuthKey === undefined || auth.botAuthKey.length === 0) {
     return invalidProjectToken('project auth key unavailable')
   }
   const age = now - claim.ts
@@ -443,13 +440,10 @@ export class RockLlmRelay {
 
   /** Build a protocol-compatible rejection for one project token failure. */
   private rejectProjectToken(code: ProjectTokenRejectionCode): ProjectGateResult {
-    const status = code === 'project_disabled' ? 403 : 401
     const message = code === 'project_token_required'
       ? 'project bot requires a valid project token in the conversation context'
-      : code === 'project_disabled'
-        ? 'the bot project is not enabled on this Rock instance'
-        : 'project token is invalid or expired'
-    return { allowed: false, code, status, message }
+      : 'project token is invalid or expired'
+    return { allowed: false, code, status: 401, message }
   }
 
   /** Store one session binding, evicting the oldest entry past the cap. */

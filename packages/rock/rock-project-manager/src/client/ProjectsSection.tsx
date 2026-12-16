@@ -19,9 +19,6 @@ export interface ProjectsSectionInjected {
   remote: {
     listProjects(): Promise<RemoteResult<ProjectRow[]>>
     setProjectDir(projectId: string, dir: string | null): Promise<RemoteResult<ProjectRow>>
-    enableProject(projectId: string): Promise<RemoteResult<ProjectRow>>
-    disableProject(projectId: string): Promise<RemoteResult<ProjectRow>>
-    rotateBotAuthKey(projectId: string): Promise<RemoteResult<ProjectRow>>
   }
 }
 
@@ -38,7 +35,6 @@ export function ProjectsSection({ t, remote }: ProjectsSectionProps): ReactEleme
   const [dirTarget, setDirTarget] = useState<ProjectRow | null>(null)
   const [dirValue, setDirValue] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [pending, setPending] = useState<{ id: string; kind: 'enable' | 'disable' | 'rotate' } | null>(null)
   const [toast, setToast] = useState<{ text: string; key: number; success: boolean } | null>(null)
 
   useEffect(() => {
@@ -122,25 +118,6 @@ export function ProjectsSection({ t, remote }: ProjectsSectionProps): ReactEleme
     })
   }
 
-  /** Enable, disable, or reset a project's key, then fold the returned row back into the list. */
-  const act = (project: ProjectRow, kind: 'enable' | 'disable' | 'rotate'): void => {
-    setPending({ id: project.id, kind })
-    const call = kind === 'enable'
-      ? remote.enableProject(project.id)
-      : kind === 'disable'
-        ? remote.disableProject(project.id)
-        : remote.rotateBotAuthKey(project.id)
-    void call.then((result) => {
-      setPending(null)
-      if (result.ok) {
-        setProjects(current => current.map(row => row.id === result.value.id ? result.value : row))
-        showToast(kind === 'enable' ? t('toast.enabled') : kind === 'disable' ? t('toast.disabled') : t('toast.rotated'), true)
-      } else {
-        showToast(result.error.message, false)
-      }
-    })
-  }
-
   return (
     <div className={css.root}>
       <header className={css.pageHeader}>
@@ -201,9 +178,6 @@ export function ProjectsSection({ t, remote }: ProjectsSectionProps): ReactEleme
                   <span className={css.cardTitleRow}>
                     <span className={css.cardName}>{project.name}</span>
                     <span className={css.cardHeaderMeta}>
-                      <Tag tone={project.enabled ? 'success' : 'neutral'}>
-                        {project.enabled ? t('status.enabled') : t('status.disabled')}
-                      </Tag>
                       <Tag tone={project.hasOverride ? 'info' : 'neutral'}>
                         {project.hasOverride ? t('dir.custom') : t('dir.default')}
                       </Tag>
@@ -226,44 +200,10 @@ export function ProjectsSection({ t, remote }: ProjectsSectionProps): ReactEleme
                     size="sm"
                     variant="ghost"
                     icon={<IconEditOutlineRegular size={14} />}
-                    disabled={pending?.id === project.id}
                     onClick={() => { openDirEditor(project) }}
                   >
-                    {t('dir.set')}
+                    {t('settings')}
                   </Button>
-                  {project.enabled ? (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon={pending?.id === project.id && pending.kind === 'rotate' ? <StateDot state="ongoing" /> : null}
-                        disabled={pending !== null}
-                        onClick={() => { act(project, 'rotate') }}
-                      >
-                        {t('rotate')}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon={pending?.id === project.id && pending.kind === 'disable' ? <StateDot state="ongoing" /> : null}
-                        disabled={pending !== null}
-                        onClick={() => { act(project, 'disable') }}
-                      >
-                        {t('disable')}
-                      </Button>
-                    </>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      className={css.brandButton ?? ''}
-                      icon={pending?.id === project.id && pending.kind === 'enable' ? <StateDot state="ongoing" /> : null}
-                      disabled={pending !== null}
-                      onClick={() => { act(project, 'enable') }}
-                    >
-                      {t('enable')}
-                    </Button>
-                  )}
                 </span>
               </div>
             </li>

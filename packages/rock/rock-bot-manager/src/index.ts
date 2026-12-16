@@ -455,7 +455,9 @@ export default class RockBotController extends TypertRemoteService {
       if (!row.deployable) continue
       if (row.status === 'deployed' || row.status === 'deploying') continue
       const bot = this.resolveDeployBot(row.id)
-      if (bot !== undefined && this.projectDeployable(bot)) pending.push(bot)
+      if (bot === undefined) continue
+      this.ensureProjectFile(bot)
+      pending.push(bot)
     }
     this.deployQueue = pending
     this.deployState = { running: pending.length > 0, total: pending.length, done: 0 }
@@ -483,23 +485,11 @@ export default class RockBotController extends TypertRemoteService {
     }
   }
 
-  /** Whether a bot's owning project (if any) is enabled with a readable key. */
-  private projectDeployable(bot: { projectId?: string }): boolean {
+  /** Ensure a project bot's owning project has its secret file (no-op for global bots). */
+  private ensureProjectFile(bot: { projectId?: string }): void {
     const projectId = bot.projectId?.trim() ?? ''
-    if (projectId.length === 0) return true
-    const auth = this.optionalProjects()?.resolveProjectAuth(projectId)
-    return auth !== undefined && auth.enabled && auth.botAuthKey !== undefined && auth.botAuthKey.length > 0
-  }
-
-  /** Reject a deploy whose project bot's owning project is not enabled locally. */
-  private requireProjectEnabled(bot: { projectId?: string }): void {
-    if (this.projectDeployable(bot)) return
-    const projectId = bot.projectId?.trim() ?? ''
-    throw new RemoteError(
-      'rockBots/projectNotEnabled',
-      `project "${projectId}" is not enabled; enable it in Project management before deploying this bot`,
-      {},
-    )
+    if (projectId.length === 0) return
+    this.optionalProjects()?.ensureProjectFile(projectId)
   }
 
   /** Build a project token marker for a project bot, or `undefined` for a global bot. */
@@ -522,7 +512,7 @@ export default class RockBotController extends TypertRemoteService {
     if (resolved.kind === 'unbound') {
       throw new RemoteError('rockBots/unbound', `bot "${resolved.name}" has no execution backend; bind one before deploying`, {})
     }
-    this.requireProjectEnabled(resolved.bot)
+    this.ensureProjectFile(resolved.bot)
     const bot = this.resolveDeployBot(id, wireProtocol, deployMcp)
     if (bot === undefined) {
       throw new RemoteError('rockBots/invalid', `bot "${id}" cannot be deployed (no relay checklist or deploy skill)`, {})
@@ -919,10 +909,12 @@ export default class RockBotController extends TypertRemoteService {
   private optionalProjects(): {
     resolveProjectAuth(projectId: string): { enabled: boolean; botAuthKey?: string } | undefined
     buildProjectToken(projectId: string, botNo: string): string | undefined
+    ensureProjectFile(projectId: string): void
   } | undefined {
     return this.ctx.get('rockProjects') as {
       resolveProjectAuth(projectId: string): { enabled: boolean; botAuthKey?: string } | undefined
       buildProjectToken(projectId: string, botNo: string): string | undefined
+      ensureProjectFile(projectId: string): void
     } | undefined
   }
 

@@ -7,11 +7,11 @@ kind: "package-reference"
 
 ## Summary
 
-Syncs the employee-visible Seagull project list (`GET /v1/connectors/gateway/projects`, now including each project's `botAuthKey`) into the local workspace and serves a console panel (`rock-projects`) listing each project with its local working directory. A project runs in its default directory `<workspaceRoot>/projects/<slug|id>` unless the workbench sets a per-project directory override, persisted in `project-dirs.json` beside the workspace state. Enabling a project writes the secret `.seagull/project.json` (0600, gitignored) from the synced key; disabling removes it, and rotating re-applies the freshly synced key after a cloud-side rotation.
+Syncs the employee-visible Seagull project list (`GET /v1/connectors/gateway/projects`, now including each project's `botAuthKey`) into the local workspace and serves a console panel (`rock-projects`) listing each project with its local working directory. A project runs in its default directory `<workspaceRoot>/projects/<slug|id>` unless the workbench sets a per-project directory override, persisted in `project-dirs.json` beside the workspace state. The deploy flow writes the secret `.seagull/project.json` (0600, gitignored) from the synced key when it is missing, so a deployed project bot can access Seagull LLM.
 
 ## Use this package
 
-Mount it and read the Remote through `ctx.rockProjects` (Host) or `remote.rockProjects` (Client). Call `listProjects()` to sync and list projects, `setProjectDir(projectId, dir | null)` to set or clear a directory override, and `enableProject(projectId)` / `disableProject(projectId)` / `rotateBotAuthKey(projectId)` to manage a project's local credential. Host consumers (the relay token gate and task dispatcher) call the non-Remote `resolveProjectAuth(projectId)` to read enablement and the key from the activation state plus `.seagull/project.json`; the key never crosses a Remote endpoint.
+Mount it and read the Remote through `ctx.rockProjects` (Host) or `remote.rockProjects` (Client). Call `listProjects()` to sync and list projects and `setProjectDir(projectId, dir | null)` to set or clear a directory override. Host consumers (the relay token gate, the task dispatcher, and the bot deploy flow) call the non-Remote `resolveProjectAuth(projectId)` to read the key (`.seagull/project.json` first, then the synced connector key) and `ensureProjectFile(projectId)` to write the secret file when missing; the key never crosses a Remote endpoint.
 
 ```yaml
 - id: rock-project-manager

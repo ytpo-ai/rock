@@ -289,8 +289,6 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'rockBots/unknown': Record<string, never>
     /** The bot has no execution-backend binding, so it cannot be tested or deployed. */
     'rockBots/unbound': Record<string, never>
-    /** The bot's owning project is not enabled locally, so it cannot be deployed. */
-    'rockBots/projectNotEnabled': Record<string, never>
     /** The supplied bot fields failed validation. */
     'rockBots/invalid': Record<string, never>
   }

@@ -324,7 +324,7 @@ export default class RockTasksController extends TypertRemoteService {
     }
   }
 
-  /** Resolve project enablement and the bot-auth key from the project manager. */
+  /** Resolve the project bot-auth key from the project manager (independent of enable/disable). */
   private projectAuthOf(projectId: string): { enabled: boolean; botAuthKey?: string } | undefined {
     const projects = this.ctx.get('rockProjects') as {
       resolveProjectAuth(projectId: string): { enabled: boolean; botAuthKey?: string } | undefined
@@ -343,20 +343,13 @@ export default class RockTasksController extends TypertRemoteService {
     )
   }
 
-  /** Require an enabled project with a readable key and a bot number before a project task is assigned. */
+  /** Require a readable project key and a bot number before a project task is assigned. */
   private requireProjectTokenInputs(projectId: string, botId: string): void {
     const auth = this.projectAuthOf(projectId)
-    if (auth === undefined || !auth.enabled) {
+    if (auth === undefined || auth.botAuthKey === undefined || auth.botAuthKey.length === 0) {
       throw new RemoteError(
-        'rockTasks/projectNotEnabled',
-        `project "${projectId}" is not enabled; enable it before dispatching project tasks`,
-        {},
-      )
-    }
-    if (auth.botAuthKey === undefined || auth.botAuthKey.length === 0) {
-      throw new RemoteError(
-        'rockTasks/projectNotEnabled',
-        `project "${projectId}" has no bot-auth key; re-enable it in Project management`,
+        'rockTasks/projectKeyUnavailable',
+        `project "${projectId}" has no bot-auth key; ensure it in Project management`,
         {},
       )
     }
@@ -369,8 +362,8 @@ export default class RockTasksController extends TypertRemoteService {
   private projectTokenFor(task: TaskSummary, botId: string): string | undefined {
     if (!task.projectId) return undefined
     const auth = this.projectAuthOf(task.projectId)
-    if (auth === undefined || !auth.enabled || auth.botAuthKey === undefined || auth.botAuthKey.length === 0) {
-      throw new Error(`project "${task.projectId}" is not enabled`)
+    if (auth === undefined || auth.botAuthKey === undefined || auth.botAuthKey.length === 0) {
+      throw new Error(`project "${task.projectId}" has no bot-auth key`)
     }
     const no = this.resolveBotIdentity(botId)?.no?.trim() ?? ''
     if (no.length === 0) throw new Error(`bot "${botId}" has no identity number for the project token`)

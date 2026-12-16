@@ -130,13 +130,13 @@ describe('RockTasksController project dispatch', () => {
     await expect(controller.runTask('task-1', 'bot-project')).rejects.toMatchObject({ code: 'rockTasks/botNotAllowed' })
   })
 
-  it('rejects a project task when its project is not enabled', async () => {
+  it('rejects a project task when its project has no bot-auth key', async () => {
     const { controller, fetchMock } = await mountController({
       claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a' }],
-      projectAuth: { 'proj-a': { enabled: false } },
+      projectAuth: { 'proj-a': { enabled: true } },
       task: projectTask,
     })
-    await expect(controller.runTask('task-1', 'bot-project')).rejects.toMatchObject({ code: 'rockTasks/projectNotEnabled' })
+    await expect(controller.runTask('task-1', 'bot-project')).rejects.toMatchObject({ code: 'rockTasks/projectKeyUnavailable' })
     const calls = fetchMock.mock.calls as Array<[RequestInfo | URL, RequestInit | undefined]>
     const runCalls = calls.filter(([input, init]) => urlOf(input).endsWith('/run') && init?.method === 'POST')
     expect(runCalls).toHaveLength(0)
