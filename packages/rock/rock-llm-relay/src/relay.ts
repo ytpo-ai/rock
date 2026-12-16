@@ -23,8 +23,14 @@ import {
 export const DEFAULT_PROJECT_TOKEN_TTL_MS = 24 * 60 * 60 * 1000
 /** Default clock skew allowed around token timestamps: 5 minutes. */
 export const DEFAULT_PROJECT_TOKEN_SKEW_MS = 5 * 60 * 1000
-/** Default number of leading conversation messages scanned for a token marker. */
-export const DEFAULT_PROJECT_TOKEN_SCAN_MESSAGES = 10
+/**
+ * Default number of leading conversation messages scanned for a token marker.
+ * DSH/OpenCode responses carry the leading skill/system-reminder text and the
+ * bot's tool-call rounds before the token is generated, so the marker routinely
+ * lands beyond the original 10-message window; 30 keeps the scan bounded while
+ * covering that real conversation prefix.
+ */
+export const DEFAULT_PROJECT_TOKEN_SCAN_MESSAGES = 30
 /** Default number of requests a project bot may make before presenting a token when its identity skill is present. */
 export const DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS = 3
 
