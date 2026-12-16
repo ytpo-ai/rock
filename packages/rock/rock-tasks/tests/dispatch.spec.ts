@@ -58,7 +58,7 @@ async function mountController(options: {
     throw new Error(`unexpected fetch ${method} ${url}`)
   })
   vi.stubGlobal('fetch', fetchMock)
-  onTestFinished(() => vi.unstubAllGlobals())
+  onTestFinished(() => { vi.unstubAllGlobals() })
 
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
@@ -99,15 +99,15 @@ async function mountController(options: {
 }
 
 describe('RockTasksController project dispatch', () => {
-  const projectTask: TaskJson = {
+  const globalTask: TaskJson = {
     id: 'task-1',
     type: 'task',
     title: 'Ship it',
     description: 'Do the project work',
     status: 'pending',
     executorId: '',
-    projectId: 'proj-a',
   }
+  const projectTask: TaskJson = { ...globalTask, projectId: 'proj-a' }
 
   it('rejects another project bot before assigning the task', async () => {
     const { controller, fetchMock } = await mountController({
@@ -125,7 +125,7 @@ describe('RockTasksController project dispatch', () => {
     const { controller } = await mountController({
       claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a' }],
       projectAuth: { 'proj-a': { enabled: true, botAuthKey: 'sk-proj-key' } },
-      task: { ...projectTask, projectId: undefined },
+      task: globalTask,
     })
     await expect(controller.runTask('task-1', 'bot-project')).rejects.toMatchObject({ code: 'rockTasks/botNotAllowed' })
   })
