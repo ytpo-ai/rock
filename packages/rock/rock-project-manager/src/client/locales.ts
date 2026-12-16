@@ -29,6 +29,14 @@ export const en = {
   'dir.reset': 'Reset to default',
   'toast.saved': 'Directory saved',
   'toast.reset': 'Reset to default',
+  'status.enabled': 'Enabled',
+  'status.disabled': 'Disabled',
+  'enable': 'Enable',
+  'disable': 'Disable',
+  'rotate': 'Reset key',
+  'toast.enabled': 'Project enabled',
+  'toast.disabled': 'Project disabled',
+  'toast.rotated': 'Project key reset',
 } as const
 
 export type RockProjectManagerKey = keyof typeof en
@@ -60,4 +68,12 @@ export const zh: Record<RockProjectManagerKey, string> = {
   'dir.reset': '重置为默认',
   'toast.saved': '目录已保存',
   'toast.reset': '已重置为默认',
+  'status.enabled': '已启用',
+  'status.disabled': '未启用',
+  'enable': '启用',
+  'disable': '停用',
+  'rotate': '重置密钥',
+  'toast.enabled': '项目已启用',
+  'toast.disabled': '项目已停用',
+  'toast.rotated': '项目密钥已重置',
 }
