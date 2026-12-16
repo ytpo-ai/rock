@@ -27,9 +27,11 @@ import {
   writeActivations,
   writeProjectFile,
 } from './activation.ts'
+import { buildProjectTokenMarker } from './project-token.ts'
 import type { ProjectActivation, ProjectAuth, ProjectRow } from './types.ts'
 
 export type * from './types.ts'
+export { buildProjectTokenMarker } from './project-token.ts'
 
 /** Interval between project-list syncs. */
 const DEFAULT_SYNC_INTERVAL_MS = 60_000
@@ -122,6 +124,24 @@ export default class RockProjectController extends TypertRemoteService {
       enabled: true,
       ...(key === undefined || key.length === 0 ? {} : { botAuthKey: key }),
     }
+  }
+
+  /**
+   * Build a project token marker for a project bot (host-side, for Rock-driven
+   * deploy/debug flows). Not a Remote method: the key must never be sent to the
+   * browser. Returns `undefined` when the project is not enabled, has no
+   * readable key, or the bot has no 工号.
+   * @param projectId - Project id the token is issued for.
+   * @param botNo - Bot number (工号) the token is issued for.
+   * @param now - Issue timestamp in epoch milliseconds; defaults to `Date.now()`.
+   * @returns The marker line, or `undefined` when the token cannot be issued.
+   */
+  buildProjectToken(projectId: string, botNo: string, now: number = Date.now()): string | undefined {
+    const no = botNo.trim()
+    if (no.length === 0) return undefined
+    const auth = this.resolveProjectAuth(projectId)
+    if (auth === undefined || !auth.enabled || auth.botAuthKey === undefined || auth.botAuthKey.length === 0) return undefined
+    return buildProjectTokenMarker(projectId, no, auth.botAuthKey, now)
   }
 
   /** Enable a project: write `.seagull/project.json` (0600) and record activation. Idempotent. */

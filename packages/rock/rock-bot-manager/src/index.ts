@@ -378,6 +378,8 @@ export default class RockBotController extends TypertRemoteService {
         name,
         toolType,
         agentOptions: { provider: TEST_PROVIDER, model: cloud?.model?.model ?? TEST_MODEL, agentId: id },
+        ...(cloud?.projectId === undefined || cloud.projectId === '' ? {} : { projectId: cloud.projectId }),
+        ...(cloud?.no === undefined || cloud.no === '' ? {} : { no: cloud.no }),
       },
     }
   }
@@ -453,7 +455,7 @@ export default class RockBotController extends TypertRemoteService {
       if (!row.deployable) continue
       if (row.status === 'deployed' || row.status === 'deploying') continue
       const bot = this.resolveDeployBot(row.id)
-      if (bot !== undefined) pending.push(bot)
+      if (bot !== undefined && this.projectDeployable(bot)) pending.push(bot)
     }
     this.deployQueue = pending
     this.deployState = { running: pending.length > 0, total: pending.length, done: 0 }
@@ -469,7 +471,44 @@ export default class RockBotController extends TypertRemoteService {
     if (skillSlug === undefined) return undefined
     const checklist = this.getLlmProxy(bot.id, wireProtocol)
     if (checklist === null) return undefined
-    return { id: bot.id, name: bot.name, toolType: bot.toolType, skillSlug, checklist, deployMcp }
+    return {
+      id: bot.id,
+      name: bot.name,
+      toolType: bot.toolType,
+      skillSlug,
+      checklist,
+      deployMcp,
+      ...(bot.projectId === undefined ? {} : { projectId: bot.projectId }),
+      ...(bot.no === undefined ? {} : { no: bot.no }),
+    }
+  }
+
+  /** Whether a bot's owning project (if any) is enabled with a readable key. */
+  private projectDeployable(bot: { projectId?: string }): boolean {
+    const projectId = bot.projectId?.trim() ?? ''
+    if (projectId.length === 0) return true
+    const auth = this.optionalProjects()?.resolveProjectAuth(projectId)
+    return auth !== undefined && auth.enabled && auth.botAuthKey !== undefined && auth.botAuthKey.length > 0
+  }
+
+  /** Reject a deploy whose project bot's owning project is not enabled locally. */
+  private requireProjectEnabled(bot: { projectId?: string }): void {
+    if (this.projectDeployable(bot)) return
+    const projectId = bot.projectId?.trim() ?? ''
+    throw new RemoteError(
+      'rockBots/projectNotEnabled',
+      `project "${projectId}" is not enabled; enable it in Project management before deploying this bot`,
+      {},
+    )
+  }
+
+  /** Build a project token marker for a project bot, or `undefined` for a global bot. */
+  private projectTokenFor(bot: { projectId?: string; no?: string }): string | undefined {
+    const projectId = bot.projectId?.trim() ?? ''
+    if (projectId.length === 0) return undefined
+    const no = bot.no?.trim() ?? ''
+    if (no.length === 0) return undefined
+    return this.optionalProjects()?.buildProjectToken(projectId, no)
   }
 
   /**
@@ -483,6 +522,7 @@ export default class RockBotController extends TypertRemoteService {
     if (resolved.kind === 'unbound') {
       throw new RemoteError('rockBots/unbound', `bot "${resolved.name}" has no execution backend; bind one before deploying`, {})
     }
+    this.requireProjectEnabled(resolved.bot)
     const bot = this.resolveDeployBot(id, wireProtocol, deployMcp)
     if (bot === undefined) {
       throw new RemoteError('rockBots/invalid', `bot "${id}" cannot be deployed (no relay checklist or deploy skill)`, {})
@@ -542,9 +582,11 @@ export default class RockBotController extends TypertRemoteService {
       this.settleDeploy(bot.id, 'failed', `failed to stage bot deploy skills: ${messageOf(error)}`)
       return
     }
+    const projectToken = this.projectTokenFor(bot)
     const current: ResolvedDeployBot & { deploySkills: DeploySkill[] } = {
       ...bot,
       deploySkills,
+      ...(projectToken === undefined ? {} : { projectToken }),
       ...(staged === undefined ? {} : {
         stagedSkills: staged.skills,
         unchangedSkills: staged.unchanged,
@@ -761,8 +803,10 @@ export default class RockBotController extends TypertRemoteService {
           this.ctx.logger.warn(`rock-bot-manager: attach session ${String(sessionId)} to workspace failed: ${messageOf(error)}`)
         })
       }
+      const token = this.projectTokenFor(bot)
+      const prompt = debugPrompt(bot.name)
       handle.agent.followup(createUserMessage({
-        content: [{ type: 'text', text: debugPrompt(bot.name) }],
+        content: [{ type: 'text', text: token === undefined ? prompt : `${token}\n${prompt}` }],
         source: { kind: 'user' },
       }))
     } catch (error) {
@@ -869,6 +913,17 @@ export default class RockBotController extends TypertRemoteService {
   /** The optional LLM relay facts service, structurally typed to avoid a package cycle. */
   private optionalRelay(): { getFacts(): { baseUrl: string; apiKey: string } } | undefined {
     return this.ctx.get('rockLlmRelay') as { getFacts(): { baseUrl: string; apiKey: string } } | undefined
+  }
+
+  /** The optional project manager, structurally typed to avoid a package cycle. */
+  private optionalProjects(): {
+    resolveProjectAuth(projectId: string): { enabled: boolean; botAuthKey?: string } | undefined
+    buildProjectToken(projectId: string, botNo: string): string | undefined
+  } | undefined {
+    return this.ctx.get('rockProjects') as {
+      resolveProjectAuth(projectId: string): { enabled: boolean; botAuthKey?: string } | undefined
+      buildProjectToken(projectId: string, botNo: string): string | undefined
+    } | undefined
   }
 
   /** Resolve a cloud bot's name + 工号 + model summary from the identity service, or undefined. */
@@ -1000,6 +1055,12 @@ interface ResolvedDeployBot {
   stagingRoot?: string
   /** `staged` copies host files; `inline` keeps the legacy prompt-markdown fallback. */
   installMode?: 'staged' | 'inline'
+  /** Owning project id; absent for a global (project-less) bot. */
+  projectId?: string
+  /** bot 工号（如 B0004）：项目 token 归属。 */
+  no?: string
+  /** Project token marker for the deploy smoke test; present for an enabled project bot. */
+  projectToken?: string
 }
 
 /** The per-session writable-root registration surface (`ctx.sandboxPolicy`). */
@@ -1013,13 +1074,14 @@ function deployPrompt(bot: ResolvedDeployBot & { deploySkills: DeploySkill[] }):
     ? '本次需要同时部署该 bot 的 MCP 工具。'
     : '本次**不**部署该 bot 的 MCP 工具，仅部署执行工具配置。'
   const checklist = bot.mcp === undefined ? bot.checklist : { ...bot.checklist, mcp: bot.mcp }
+  const checklistWithToken = bot.projectToken === undefined ? checklist : { ...checklist, projectToken: bot.projectToken }
   const skillsSection = bot.installMode === 'staged'
     ? stagedDeploySkillsPromptSection(bot.stagedSkills ?? [], bot.unchangedSkills ?? [])
     : deploySkillsPromptSection(bot.deploySkills)
   return [
     `部署 Bot【${bot.name}】到 ${bot.toolType}。`,
     '部署清单（唯一来源，直接使用，不要猜值）：',
-    JSON.stringify(checklist, null, 2),
+    JSON.stringify(checklistWithToken, null, 2),
     mcpLine,
     ...(skillsSection.length === 0 ? [] : [skillsSection]),
     `请先用 skill_get 加载 skill "${bot.skillSlug}"，严格按其步骤写配置并重启；完成后按 skill 的回报格式输出一行 JSON。`,
@@ -1058,6 +1120,10 @@ interface ResolvedDebugBot {
   name: string
   toolType: string
   agentOptions: AgentOptions
+  /** Owning project id; absent for a global (project-less) bot. */
+  projectId?: string
+  /** bot 工号（如 B0004）：项目 token 归属。 */
+  no?: string
 }
 
 /** Outcome of resolving a bot for debugging or deployment. */
