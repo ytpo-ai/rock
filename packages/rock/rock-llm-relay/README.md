@@ -28,16 +28,34 @@ Rock ConnectorClient 的 LLM 内网转发端点（D-034）。外部工具（Code
 | `cloudBaseUrl` | — | 云端 LLM Proxy origin（追加 `/v1/bots/{agentBotId}<path-suffix>`） |
 | `connectorClientId` | — | Rock 实例身份 |
 | `keyPath` | `../.rock/relay-key.json` | 本地 relay key 的持久化 JSON 文件 |
+| `projectTokenTtlMs` | 86400000 | 项目 token 有效期（24h） |
+| `projectTokenSkewMs` | 300000 | 时间戳允许的时钟偏差（5min） |
+| `projectTokenScanMessages` | 10 | 扫描会话前多少条消息查找 token 标记 |
+| `projectTokenGraceRequests` | 3 | 有身份 skill 的项目 bot 未出示 token 时允许的请求次数 |
 
 ## 鉴权
 
 - **入站**：外部工具 → Rock relay，必须携带 `Authorization: Bearer <本地 relay key>`；缺失/不符返回 401。本地 key 在 `keyPath` 首次缺失时生成（`sk-rock-<hex>`）并原子持久化，重启复用。
 - **出站**：Rock relay → Seagull，仍用 `rockOnboarding` 的 connector key 作为 `Authorization: Bearer`，与本地 key 无关。
 
+## 项目 token 门禁
+
+项目专属 bot（`seagullIdentity` 认领带 `projectId`）必须让会话上下文携带由项目 `bot.authKey` 签名的标记，relay 校验通过后才转发：
+
+```
+[SEAGULL-BOT-AUTH v1 project=<projectId> bot=<no> ts=<epochMs> sig=<hex>]
+```
+
+- 标记由 `seagull-bot-token --bot <no>` 在项目工作目录生成；签名是 `HMAC-SHA256(botAuthKey, "<projectId>|<botNo>|<epochMs>")`。
+- relay 扫描 `system`/`messages`/`input`（chat-completions、Anthropic、responses，含文本与工具结果）前 N 条消息，校验 project 存在且已启用、key 匹配、HMAC、`token.bot` 等于路由 bot、时间戳在 TTL（含时钟偏差）内。
+- 项目 bot 无 token 且上下文无身份 skill → 立即拒绝（401 `project_token_required`）；有身份 skill → 最多宽限 `projectTokenGraceRequests` 次请求，超限仍无有效 token 则拒绝。
+- 全局 bot 无 token 放行；带 token 时同样校验，通过后转发 header `x-seagull-project-id` 声明工作项目。项目 bot 校验通过后同样声明该 header。
+- 校验成功按 `(agentBotId, sessionId)` 缓存，同一会话后续请求不再重复校验。拒绝响应是 OpenAI/Anthropic 兼容错误体，并记一条带 `error` 的转发日志。项目未启用返回 403 `project_disabled`，无效/过期/归属不符返回 401 `project_token_invalid`。
+
 ## 路由与溯源
 
 - 路由：`POST /v1/bots/{agentBotId}/chat/completions`（`{agentBotId}` 来自 base_url 路径）。
-- 注入 header：`x-seagull-agent-bot-id` / `x-seagull-employee-id`（查 seagull-identity 认领）/ `x-seagull-connector-client-id` / `x-seagull-relayed: true`。
+- 注入 header：`x-seagull-agent-bot-id` / `x-seagull-employee-id`（查 seagull-identity 认领）/ `x-seagull-connector-client-id` / `x-seagull-relayed: true` / `x-seagull-project-id`（项目 token 校验通过时）。
 - **会话头透传**：入站 `x-rock-session-id`（Rock/DSH 会话 id）/ `x-session-id` / `x-conversation-id`（外部工具会话 id）原样转发到云端，供 Seagull 按会话归并 LLM 调用。
 - **请求指纹兜底**：执行器未携带任何会话头时，relay 用「首条 user message + 请求模型」的 sha256 作为会话指纹，派生会话 id（`rock-relay-{UUID}`）并缓存「指纹 → 会话 id」，转发时注入 `x-rock-session-id`。同一会话的首条 message/模型不变 → hash 稳定 → 云端 `llm_logs` 可按会话归并。
 - **首条回复二级匹配**：请求历史里带了首条 assistant 回复后，relay 用该回复的 sha256 做二级 key，按「首条消息+模型 hash + 首条回复 hash」匹配；首条回复是概率性的，两个同输入会话几乎不会相同，所以有回复后不再依赖消息数。
@@ -59,3 +77,4 @@ Rock ConnectorClient 的 LLM 内网转发端点（D-034）。外部工具（Code
 - 云端认领校验（`seat_claims[agentId]==employeeId`）依赖 REQ-002 `seat_claims`，本插件只注入溯源。
 - 多一跳 + Rock 单点（127.0.0.1 回环，延迟可忽略）。
 - 本地 key 明文落盘（与 `connector-key.json` 一致），不写入日志。
+- 项目 token 会话缓存仅在内存中：relay 重启后依赖「早轮消息仍含 token + TTL」重验；同一会话校验成功后，项目停用或 key 轮换要等会话结束才重新生效。

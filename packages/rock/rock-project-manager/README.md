@@ -11,7 +11,7 @@ Syncs the employee-visible Seagull project list (`GET /v1/connectors/gateway/pro
 
 ## Use this package
 
-Mount it and read the Remote through `ctx.rockProjects` (Host) or `remote.rockProjects` (Client). Call `listProjects()` to sync and list projects, `setProjectDir(projectId, dir | null)` to set or clear a directory override, and `enableProject(projectId)` / `disableProject(projectId)` / `rotateBotAuthKey(projectId)` to manage a project's local credential.
+Mount it and read the Remote through `ctx.rockProjects` (Host) or `remote.rockProjects` (Client). Call `listProjects()` to sync and list projects, `setProjectDir(projectId, dir | null)` to set or clear a directory override, and `enableProject(projectId)` / `disableProject(projectId)` / `rotateBotAuthKey(projectId)` to manage a project's local credential. Host consumers (the relay token gate and task dispatcher) call the non-Remote `resolveProjectAuth(projectId)` to read enablement and the key from the activation state plus `.seagull/project.json`; the key never crosses a Remote endpoint.
 
 ```yaml
 - id: rock-project-manager

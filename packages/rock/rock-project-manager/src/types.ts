@@ -51,6 +51,20 @@ export interface ProjectActivation {
   keyId: string
 }
 
+/**
+ * Auth facts for one project, resolved host-side for the relay token gate and
+ * task dispatcher. The key is present only for an enabled project; it never
+ * crosses a Remote endpoint.
+ */
+export interface ProjectAuth {
+  /** Project id (Mongo ObjectId hex). */
+  projectId: string
+  /** Whether the project is enabled locally. */
+  enabled: boolean
+  /** Project bot-auth root key, present when the enabled project's secret file is readable. */
+  botAuthKey?: string
+}
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** No project with the requested id exists. */

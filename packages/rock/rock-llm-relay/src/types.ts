@@ -9,6 +9,7 @@ export const PROVENANCE_HEADERS = {
   employeeId: 'x-seagull-employee-id',
   connectorClientId: 'x-seagull-connector-client-id',
   relayed: 'x-seagull-relayed',
+  projectId: 'x-seagull-project-id',
   sessionId: 'x-rock-session-id',
   llmSource: 'x-rock-llm-source',
 } as const
@@ -31,6 +32,18 @@ export interface RockLlmRelayOptions {
   resolveEmployeeId: (agentBotId: string) => string | undefined
   /** Resolve a route key (agent bot id or 工号 `B0004`) to the cloud agent bot id, or `undefined` when unknown. */
   resolveAgentBotId?: (routeKey: string) => string | undefined
+  /** Resolve the routed bot's owning project and number for the project token gate. */
+  resolveBotScope?: (agentBotId: string) => ProjectBotScope | undefined
+  /** Resolve local project enablement and the bot-auth key used for token verification. */
+  resolveProjectAuth?: (projectId: string) => ProjectAuth | undefined
+  /** Project token time-to-live in milliseconds (default 24h). */
+  projectTokenTtlMs?: number
+  /** Clock skew allowed when checking token timestamps (default 5min). */
+  projectTokenSkewMs?: number
+  /** Leading conversation messages scanned for a token marker (default 10). */
+  projectTokenScanMessages?: number
+  /** Requests a project bot may make before presenting a token when its identity skill is present (default 3). */
+  projectTokenGraceRequests?: number
   /** Forward transport, injectable for tests. */
   forward?: (url: string, init: RequestInit) => Promise<Response>
   /** Record one forwarding attempt (success or failure); the plugin enriches and persists it. */
@@ -56,6 +69,49 @@ export interface RelayRoute {
   pathSuffix: string
   /** Raw query string including the leading `?`, or `undefined` when absent. */
   query?: string
+}
+
+/** Bot ownership facts resolved from identity claims for the project token gate. */
+export interface ProjectBotScope {
+  /** Owning project id; absent or empty means a global bot. */
+  projectId?: string
+  /** Bot number (工号, e.g. B0005). */
+  no?: string
+}
+
+/** Local project enablement and bot-auth key used to verify project tokens. */
+export interface ProjectAuth {
+  /** Project id (Mongo ObjectId hex). */
+  projectId: string
+  /** Whether the project is enabled locally. */
+  enabled: boolean
+  /** Project bot-auth root key; present only while the project is enabled and readable. */
+  botAuthKey?: string
+}
+
+/** One parsed `[SEAGULL-BOT-AUTH v1 ...]` marker from the conversation context. */
+export interface ProjectTokenClaim {
+  /** Project id the token was issued for. */
+  projectId: string
+  /** Bot number (工号) the token was issued for. */
+  botNo: string
+  /** Issue timestamp in epoch milliseconds. */
+  ts: number
+  /** Lowercase hex HMAC-SHA256 signature. */
+  sig: string
+}
+
+/** Rejection code returned by the project token gate and stored in the forward log. */
+export type ProjectTokenRejectionCode = 'project_token_required' | 'project_token_invalid' | 'project_disabled'
+
+/** Cached project-token validation state for one (session id, agent bot id). */
+export interface SessionBinding {
+  /** Whether a valid token has already been accepted for this session. */
+  validated: boolean
+  /** Project the accepted token was issued for. */
+  projectId?: string
+  /** Grace requests consumed while the project bot has not presented a token yet. */
+  pendingRequests: number
 }
 
 /** One recorded LLM-relay forwarding attempt. */

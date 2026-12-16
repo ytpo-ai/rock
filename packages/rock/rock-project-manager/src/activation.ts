@@ -95,6 +95,34 @@ export function readActivations(dataDir: string): Record<string, ProjectActivati
   return result
 }
 
+/**
+ * Read the auth fields of a project's `.seagull/project.json`, returning null
+ * when the file is absent or malformed. Callers use the key to verify or sign
+ * project tokens; the key is never logged or returned to the panel.
+ * @param dir - Project working directory that owns `.seagull/`.
+ * @returns The project id and bot-auth key, or null when unreadable.
+ */
+export function readProjectAuthFile(dir: string): { projectId: string; botAuthKey: string } | null {
+  let raw: string
+  try {
+    raw = readFileSync(join(dir, SEAGULL_DIR, PROJECT_FILE), 'utf8')
+  } catch {
+    return null
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null
+  const record = parsed as Record<string, unknown>
+  if (record.schemaVersion !== 1) return null
+  if (typeof record.projectId !== 'string' || record.projectId.length === 0) return null
+  if (typeof record.botAuthKey !== 'string' || record.botAuthKey.length === 0) return null
+  return { projectId: record.projectId, botAuthKey: record.botAuthKey }
+}
+
 /** Persist the activation map atomically beside the other workspace runtime data. */
 export function writeActivations(dataDir: string, activations: Record<string, ProjectActivation>): void {
   mkdirSync(dataDir, { recursive: true })

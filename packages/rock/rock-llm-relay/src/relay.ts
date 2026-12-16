@@ -6,9 +6,30 @@
  *
  * @module @ytpo-ai/rock-llm-relay/relay
  */
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { PROVENANCE_HEADERS, type RelayRoute, type RockLlmRelayOptions } from './types.ts'
+import {
+  PROVENANCE_HEADERS,
+  type ProjectAuth,
+  type ProjectBotScope,
+  type ProjectTokenClaim,
+  type ProjectTokenRejectionCode,
+  type RelayRoute,
+  type RockLlmRelayOptions,
+  type SessionBinding,
+} from './types.ts'
+
+/** Default project token lifetime: 24 hours. */
+export const DEFAULT_PROJECT_TOKEN_TTL_MS = 24 * 60 * 60 * 1000
+/** Default clock skew allowed around token timestamps: 5 minutes. */
+export const DEFAULT_PROJECT_TOKEN_SKEW_MS = 5 * 60 * 1000
+/** Default number of leading conversation messages scanned for a token marker. */
+export const DEFAULT_PROJECT_TOKEN_SCAN_MESSAGES = 10
+/** Default number of requests a project bot may make before presenting a token when its identity skill is present. */
+export const DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS = 3
+
+/** Fixed marker format shared with the `seagull-bot-token` binary. */
+const PROJECT_TOKEN_MARKER_PATTERN = /\[SEAGULL-BOT-AUTH v1 project=([^\s\]]+) bot=([^\s\]]+) ts=(\d+) sig=([0-9a-fA-F]{64})\]/g
 
 /** Wire protocol inferred from a relay path suffix. */
 const WIRE_PROTOCOL_BY_PATH_SUFFIX: Readonly<Record<string, string>> = {
@@ -65,15 +86,131 @@ function wireProtocolOf(pathSuffix: string): string | undefined {
   return WIRE_PROTOCOL_BY_PATH_SUFFIX[pathSuffix]
 }
 
+/**
+ * Extract every project-token marker from the supplied message texts in order.
+ * @param texts - Message texts from the scanned conversation prefix.
+ * @returns The parsed claims, in encounter order.
+ */
+export function extractProjectTokenClaims(texts: readonly string[]): ProjectTokenClaim[] {
+  const claims: ProjectTokenClaim[] = []
+  for (const text of texts) {
+    PROJECT_TOKEN_MARKER_PATTERN.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = PROJECT_TOKEN_MARKER_PATTERN.exec(text)) !== null) {
+      const projectId = match[1]
+      const botNo = match[2]
+      const ts = Number(match[3])
+      const sig = match[4]
+      if (projectId === undefined || botNo === undefined || sig === undefined) continue
+      if (!Number.isSafeInteger(ts)) continue
+      claims.push({ projectId, botNo, ts, sig: sig.toLowerCase() })
+    }
+  }
+  return claims
+}
+
+/** Options for verifying one parsed project-token claim. */
+export interface ProjectTokenVerifyOptions {
+  /** Routed bot ownership facts. */
+  scope: ProjectBotScope
+  /** Resolve local project enablement and the bot-auth key. */
+  resolveProjectAuth: (projectId: string) => ProjectAuth | undefined
+  /** Current time in epoch milliseconds; defaults to `Date.now()`. */
+  now?: number
+  /** Token lifetime in milliseconds; defaults to {@link DEFAULT_PROJECT_TOKEN_TTL_MS}. */
+  ttlMs?: number
+  /** Allowed clock skew in milliseconds; defaults to {@link DEFAULT_PROJECT_TOKEN_SKEW_MS}. */
+  skewMs?: number
+}
+
+/** Result of verifying one project-token claim. */
+export interface ProjectTokenVerification {
+  /** Whether the claim is valid for the routed bot. */
+  valid: boolean
+  /** Project declared by a valid claim. */
+  projectId?: string
+  /** Machine-readable rejection code when invalid. */
+  code?: ProjectTokenRejectionCode
+  /** Secret-free diagnostic when invalid. */
+  reason?: string
+}
+
+/**
+ * Verify one parsed project-token claim: bot binding, project enablement, time
+ * window, and the HMAC over `<projectId>|<botNo>|<ts>`.
+ * @param claim - Parsed marker claim.
+ * @param options - Routed bot scope, project auth resolver, and token timing.
+ * @returns The verification result with the declared project when valid.
+ */
+export function verifyProjectTokenClaim(
+  claim: ProjectTokenClaim,
+  options: ProjectTokenVerifyOptions,
+): ProjectTokenVerification {
+  const now = options.now ?? Date.now()
+  const ttlMs = options.ttlMs ?? DEFAULT_PROJECT_TOKEN_TTL_MS
+  const skewMs = options.skewMs ?? DEFAULT_PROJECT_TOKEN_SKEW_MS
+  const botNo = options.scope.no?.trim() ?? ''
+  if (botNo.length === 0) return invalidProjectToken('bot identity number unavailable')
+  if (claim.botNo !== botNo) return invalidProjectToken('token bot does not match routed bot')
+  const botProjectId = options.scope.projectId?.trim() ?? ''
+  if (botProjectId.length > 0 && claim.projectId !== botProjectId) {
+    return invalidProjectToken('token project does not match bot project')
+  }
+  const auth = options.resolveProjectAuth(claim.projectId)
+  if (auth === undefined || !auth.enabled) {
+    return { valid: false, code: 'project_disabled', reason: 'project is not enabled' }
+  }
+  if (auth.botAuthKey === undefined || auth.botAuthKey.length === 0) {
+    return invalidProjectToken('project auth key unavailable')
+  }
+  const age = now - claim.ts
+  if (age > ttlMs + skewMs) return invalidProjectToken('token expired')
+  if (age < -skewMs) return invalidProjectToken('token timestamp is in the future')
+  const expected = createHmac('sha256', auth.botAuthKey)
+    .update(`${claim.projectId}|${claim.botNo}|${claim.ts}`)
+    .digest()
+  const actual = Buffer.from(claim.sig, 'hex')
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+    return invalidProjectToken('token signature mismatch')
+  }
+  return { valid: true, projectId: claim.projectId }
+}
+
+/** Build an invalid-token verification result. */
+function invalidProjectToken(reason: string): ProjectTokenVerification {
+  return { valid: false, code: 'project_token_invalid', reason }
+}
+
+/**
+ * Whether the scanned messages carry the bot identity skill instructions that
+ * tell the model to generate a project token, which earns the finite grace.
+ */
+function hasIdentitySkill(texts: readonly string[], botNo: string | undefined): boolean {
+  const no = botNo?.trim().toLowerCase() ?? ''
+  for (const text of texts) {
+    if (text.includes('SEAGULL-BOT-AUTH')) return true
+    if (no.length === 0) continue
+    const lower = text.toLowerCase()
+    if (lower.includes(`<skill_content name="bot-${no}"`) || lower.includes(`<skill_content name='bot-${no}'`)) return true
+    if (lower.includes(`name: bot-${no}`)) return true
+    if (text.includes('身份与工作入口') && lower.includes(`bot-${no}`)) return true
+  }
+  return false
+}
+
 /** Loopback LLM relay: forwards external-tool calls to the cloud Proxy. */
 export class RockLlmRelay {
   private server: Server | undefined
   /** 请求内容指纹 → 派生会话列表（一个指纹下可有多代会话；首次出现记录创建时间）。 */
   private readonly derivedSessions = new Map<string, DerivedSession[]>()
+  /** Project-token validation state per (agent bot id, session id). */
+  private readonly sessionBindings = new Map<string, SessionBinding>()
   /** 指纹条目上限，避免长驻 relay 内存无限增长（FIFO 淘汰）。 */
   private static readonly MAX_DERIVED_FINGERPRINTS = 2000
   /** 单个指纹下保留的会话代数上限。 */
   private static readonly MAX_SESSIONS_PER_FINGERPRINT = 50
+  /** Project-token binding entries cap, avoiding unbounded growth (FIFO eviction). */
+  private static readonly MAX_SESSION_BINDINGS = 2000
 
   constructor(private readonly options: RockLlmRelayOptions) {}
 
@@ -129,9 +266,27 @@ export class RockLlmRelay {
         ? undefined
         : this.sessionForFingerprint(info.fingerprint, info.replyHash, info.messageCount)
       const sessionIds = this.sessionIds(req, info.sessionId, fingerprintSessionId)
+      const gate = this.evaluateProjectTokenGate(route.agentBotId, info, sessionIds)
+      if (!gate.allowed) {
+        this.record(route, info, sessionIds, startedAt, gate.status, gate.code)
+        this.writeJson(res, gate.status ?? 401, {
+          type: 'error',
+          error: {
+            message: gate.message ?? 'project token required',
+            type: 'authentication_error',
+            code: gate.code,
+          },
+        })
+        return
+      }
       let upstream: Response
       try {
-        upstream = await this.forward(route, info.mappedBody, this.sessionHeaders(req, info.sessionId, fingerprintSessionId))
+        upstream = await this.forward(
+          route,
+          info.mappedBody,
+          this.sessionHeaders(req, info.sessionId, fingerprintSessionId),
+          gate.projectId,
+        )
       } catch (error) {
         this.record(route, info, sessionIds, startedAt, undefined, diagnosticOf(error))
         this.writeJson(res, 502, { error: { message: diagnosticOf(error) } })
@@ -220,7 +375,92 @@ export class RockLlmRelay {
     return session.sessionId
   }
 
-  private async forward(route: RelayRoute, mappedBody: string, sessionHeaders: Record<string, string>): Promise<Response> {
+  /**
+   * Enforce the project token gate for one request: cache a validated session,
+   * verify a presented marker, or grant the identity-skill grace for a project
+   * bot that has not generated its token yet.
+   */
+  private evaluateProjectTokenGate(
+    agentBotId: string,
+    info: RelayModelInfo,
+    sessionIds: SessionIds,
+  ): ProjectGateResult {
+    const scope = this.options.resolveBotScope?.(agentBotId)
+    const scanLimit = Math.max(0, this.options.projectTokenScanMessages ?? DEFAULT_PROJECT_TOKEN_SCAN_MESSAGES)
+    const texts = info.messageTexts.slice(0, scanLimit)
+    const claims = extractProjectTokenClaims(texts)
+    const botProjectId = scope?.projectId?.trim() ?? ''
+    const isProjectBot = botProjectId.length > 0
+    const sessionKey = sessionIds.rockSessionId ?? sessionIds.toolSessionId ?? 'anonymous'
+    const bindingKey = `${agentBotId}\u0000${sessionKey}`
+    const cached = this.sessionBindings.get(bindingKey)
+    if (cached?.validated === true) {
+      return { allowed: true, ...(cached.projectId === undefined ? {} : { projectId: cached.projectId }) }
+    }
+    if (claims.length > 0) {
+      const verified = this.verifyProjectClaims(claims, scope)
+      if (verified.valid && verified.projectId !== undefined) {
+        this.rememberBinding(bindingKey, { validated: true, projectId: verified.projectId, pendingRequests: 0 })
+        return { allowed: true, projectId: verified.projectId }
+      }
+      return this.rejectProjectToken(verified.code ?? 'project_token_invalid')
+    }
+    if (!isProjectBot) return { allowed: true }
+    if (!hasIdentitySkill(texts, scope?.no)) return this.rejectProjectToken('project_token_required')
+    const grace = Math.max(0, this.options.projectTokenGraceRequests ?? DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS)
+    const pendingRequests = (cached?.pendingRequests ?? 0) + 1
+    this.rememberBinding(bindingKey, { validated: false, pendingRequests })
+    if (pendingRequests <= grace) return { allowed: true }
+    return this.rejectProjectToken('project_token_required')
+  }
+
+  /** Verify candidate claims against the routed bot and project auth store; first valid claim wins. */
+  private verifyProjectClaims(claims: readonly ProjectTokenClaim[], scope: ProjectBotScope | undefined): ProjectTokenVerification {
+    const resolveProjectAuth = this.options.resolveProjectAuth
+    let firstFailure: ProjectTokenVerification | undefined
+    for (const claim of claims) {
+      if (resolveProjectAuth === undefined) {
+        firstFailure ??= { valid: false, code: 'project_token_invalid', reason: 'project auth resolver unavailable' }
+        continue
+      }
+      const result = verifyProjectTokenClaim(claim, {
+        scope: scope ?? {},
+        resolveProjectAuth,
+        ...(this.options.projectTokenTtlMs === undefined ? {} : { ttlMs: this.options.projectTokenTtlMs }),
+        ...(this.options.projectTokenSkewMs === undefined ? {} : { skewMs: this.options.projectTokenSkewMs }),
+      })
+      if (result.valid) return result
+      firstFailure ??= result
+    }
+    return firstFailure ?? { valid: false, code: 'project_token_invalid', reason: 'no valid project token' }
+  }
+
+  /** Build a protocol-compatible rejection for one project token failure. */
+  private rejectProjectToken(code: ProjectTokenRejectionCode): ProjectGateResult {
+    const status = code === 'project_disabled' ? 403 : 401
+    const message = code === 'project_token_required'
+      ? 'project bot requires a valid project token in the conversation context'
+      : code === 'project_disabled'
+        ? 'the bot project is not enabled on this Rock instance'
+        : 'project token is invalid or expired'
+    return { allowed: false, code, status, message }
+  }
+
+  /** Store one session binding, evicting the oldest entry past the cap. */
+  private rememberBinding(key: string, binding: SessionBinding): void {
+    this.sessionBindings.set(key, binding)
+    if (this.sessionBindings.size > RockLlmRelay.MAX_SESSION_BINDINGS) {
+      const oldest = this.sessionBindings.keys().next().value
+      if (oldest !== undefined) this.sessionBindings.delete(oldest)
+    }
+  }
+
+  private async forward(
+    route: RelayRoute,
+    mappedBody: string,
+    sessionHeaders: Record<string, string>,
+    projectId?: string,
+  ): Promise<Response> {
     const url = `${this.options.cloudBaseUrl.replace(/\/$/, '')}/v1/bots/${route.agentBotId}${route.pathSuffix}${route.query ?? ''}`
     const headers = new Headers()
     headers.set('content-type', 'application/json')
@@ -233,6 +473,7 @@ export class RockLlmRelay {
     const connectorKey = this.options.resolveConnectorKey?.()
     if (connectorKey !== undefined && connectorKey !== '') headers.set('authorization', `Bearer ${connectorKey}`)
     for (const [name, value] of Object.entries(sessionHeaders)) headers.set(name, value)
+    if (projectId !== undefined && projectId !== '') headers.set(PROVENANCE_HEADERS.projectId, projectId)
 
     const doForward = this.options.forward ?? ((target: string, init: RequestInit) => fetch(target, init))
     return doForward(url, { method: 'POST', headers, body: mappedBody })
@@ -354,6 +595,8 @@ interface RelayModelInfo {
   replyHash?: string
   /** 请求携带的消息/输入条目数。 */
   messageCount: number
+  /** Ordered message texts (system + conversation items) scanned by the project token gate. */
+  messageTexts: string[]
   mappedBody: string
 }
 
@@ -363,6 +606,15 @@ interface SessionIds {
   toolSessionId?: string
 }
 
+/** Result of the project token gate for one request. */
+interface ProjectGateResult {
+  allowed: boolean
+  projectId?: string
+  code?: ProjectTokenRejectionCode
+  status?: number
+  message?: string
+}
+
 /** Cache entry for one fingerprint-derived session. */
 interface DerivedSession {
   sessionId: string
@@ -370,6 +622,58 @@ interface DerivedSession {
   replyHash?: string
   maxMessageCount: number
   createdAt: number
+}
+
+/** Collect text fragments from one content value, including nested tool results. */
+function collectTextFragments(value: unknown, out: string[]): void {
+  if (typeof value === 'string') {
+    if (value.length > 0) out.push(value)
+    return
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) collectTextFragments(entry, out)
+    return
+  }
+  if (typeof value !== 'object' || value === null) return
+  const record = value as Record<string, unknown>
+  if (typeof record.text === 'string') out.push(record.text)
+  if (record.content !== undefined) collectTextFragments(record.content, out)
+  if (record.output !== undefined) collectTextFragments(record.output, out)
+}
+
+/**
+ * Ordered texts of the system prompt and conversation items across
+ * chat-completions (`messages`), Anthropic (`system`/`messages`), and
+ * responses (`input` text and tool results) bodies.
+ */
+function messageTextsOf(body: Record<string, unknown>): string[] {
+  const texts: string[] = []
+  if (body.system !== undefined) {
+    const systemParts: string[] = []
+    collectTextFragments(body.system, systemParts)
+    const systemText = systemParts.join('\n').trim()
+    if (systemText.length > 0) texts.push(systemText)
+  }
+  const addItem = (item: unknown): void => {
+    const parts: string[] = []
+    if (typeof item === 'string') {
+      parts.push(item)
+    } else if (typeof item === 'object' && item !== null) {
+      const record = item as Record<string, unknown>
+      if (record.content !== undefined) collectTextFragments(record.content, parts)
+      if (record.output !== undefined) collectTextFragments(record.output, parts)
+      if (typeof record.text === 'string') parts.push(record.text)
+    }
+    const text = parts.join('\n').trim()
+    if (text.length > 0) texts.push(text)
+  }
+  if (Array.isArray(body.messages)) {
+    for (const item of body.messages) addItem(item)
+  }
+  if (Array.isArray(body.input)) {
+    for (const item of body.input) addItem(item)
+  }
+  return texts
 }
 
 /** Concatenate the text of one message content value (string or content blocks). */
@@ -463,9 +767,11 @@ function relayModelInfo(body: string): RelayModelInfo {
   try {
     parsed = JSON.parse(body)
   } catch {
-    return { messageCount: 0, mappedBody: body }
+    return { messageCount: 0, messageTexts: [], mappedBody: body }
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return { messageCount: 0, mappedBody: body }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return { messageCount: 0, messageTexts: [], mappedBody: body }
+  }
   const record = parsed as Record<string, unknown>
   const requestModel = typeof record.model === 'string' ? record.model : undefined
   const sessionId = typeof record.sessionId === 'string' ? record.sessionId : undefined
@@ -479,6 +785,7 @@ function relayModelInfo(body: string): RelayModelInfo {
     ...(fingerprint === undefined ? {} : { fingerprint }),
     ...(replyHash === undefined ? {} : { replyHash }),
     messageCount,
+    messageTexts: messageTextsOf(record),
     mappedBody: JSON.stringify(parsed),
   }
 }

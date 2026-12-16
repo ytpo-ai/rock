@@ -22,11 +22,12 @@ import {
   keyFingerprint,
   projectFileContent,
   readActivations,
+  readProjectAuthFile,
   removeProjectFile,
   writeActivations,
   writeProjectFile,
 } from './activation.ts'
-import type { ProjectActivation, ProjectRow } from './types.ts'
+import type { ProjectActivation, ProjectAuth, ProjectRow } from './types.ts'
 
 export type * from './types.ts'
 
@@ -99,6 +100,28 @@ export default class RockProjectController extends TypertRemoteService {
     }
     workspace.setProjectDir(projectId, dir)
     return buildProjectRow(project, this.resolver(workspace))
+  }
+
+  /**
+   * Resolve the project's local enablement and bot-auth key for host-side
+   * consumers (the relay token gate and task dispatcher). Not a Remote method:
+   * the key must never be sent to the browser.
+   * @param projectId - Project id to resolve.
+   * @returns the enablement and readable key, or `undefined` before the workspace exists.
+   */
+  resolveProjectAuth(projectId: string): ProjectAuth | undefined {
+    const workspace = this.workspace()
+    if (workspace === undefined) return undefined
+    const activation = this.activationsForRead().get(projectId)
+    if (activation === undefined || !activation.enabled) return { projectId, enabled: false }
+    const file = readProjectAuthFile(this.effectiveDir(workspace, projectId))
+    const synced = this.projectSecrets.get(projectId)
+    const key = file === null ? synced : file.projectId === projectId ? file.botAuthKey : undefined
+    return {
+      projectId,
+      enabled: true,
+      ...(key === undefined || key.length === 0 ? {} : { botAuthKey: key }),
+    }
   }
 
   /** Enable a project: write `.seagull/project.json` (0600) and record activation. Idempotent. */

@@ -24,8 +24,19 @@ import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { join } from 'node:path'
 import { RotatingJsonlLog } from '@ytpo-ai/rock-log-store'
 import { RelayKeyService } from './key-service.ts'
-import { RockLlmRelay } from './relay.ts'
-import type { RelayForwardLog, RockLlmRelayFacts } from './types.ts'
+import {
+  DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS,
+  DEFAULT_PROJECT_TOKEN_SCAN_MESSAGES,
+  DEFAULT_PROJECT_TOKEN_SKEW_MS,
+  DEFAULT_PROJECT_TOKEN_TTL_MS,
+  RockLlmRelay,
+} from './relay.ts'
+import type {
+  ProjectAuth,
+  ProjectBotScope,
+  RelayForwardLog,
+  RockLlmRelayFacts,
+} from './types.ts'
 
 export const name = 'rock-llm-relay'
 export const inject = ['rockWorkspace']
@@ -37,10 +48,23 @@ const DEFAULT_KEY_PATH = dshHomePath('storages', 'rock', 'relay-key.json')
 const DEFAULT_LOG_FILE = 'llm-relay-logs.jsonl'
 
 /** Minimal structural view of the `seagull-identity` service (optional dep). */
+interface IdentityRef {
+  agentBotId: string
+  name?: string
+  no?: string
+  projectId?: string
+  model?: { model?: string }
+}
+
 interface IdentityLike {
-  getClaims(): readonly { agentBotId: string; name?: string; no?: string; employeeId: string; model?: { model?: string } }[]
-  getAssistants(): readonly { agentBotId: string; name?: string; no?: string; model?: { model?: string } }[]
+  getClaims(): readonly (IdentityRef & { employeeId: string })[]
+  getAssistants(): readonly IdentityRef[]
   toolBindingOf(id: string): string | undefined
+}
+
+/** Minimal structural view of the `rock-project-manager` service (optional dep). */
+interface ProjectAuthSource {
+  resolveProjectAuth(projectId: string): ProjectAuth | undefined
 }
 
 /** Deployment-owned relay connection facts; every field is patchable from cordis.yml. */
@@ -57,6 +81,14 @@ export interface Config {
   keyPath?: string
   /** Local JSONL file persisting the relay forward log (size-rotated). */
   logPath?: string
+  /** Project token time-to-live in milliseconds. */
+  projectTokenTtlMs?: number
+  /** Clock skew allowed when checking token timestamps. */
+  projectTokenSkewMs?: number
+  /** Leading conversation messages scanned for a token marker. */
+  projectTokenScanMessages?: number
+  /** Requests a project bot may make before presenting a token when its identity skill is present. */
+  projectTokenGraceRequests?: number
 }
 
 export const Config: z<Config> = z.object({
@@ -66,6 +98,10 @@ export const Config: z<Config> = z.object({
   connectorClientId: z.string().min(1),
   keyPath: z.string().min(1).default(DEFAULT_KEY_PATH),
   logPath: z.string().min(1),
+  projectTokenTtlMs: z.number().step(1).min(1).default(DEFAULT_PROJECT_TOKEN_TTL_MS),
+  projectTokenSkewMs: z.number().step(1).min(0).default(DEFAULT_PROJECT_TOKEN_SKEW_MS),
+  projectTokenScanMessages: z.number().step(1).min(1).default(DEFAULT_PROJECT_TOKEN_SCAN_MESSAGES),
+  projectTokenGraceRequests: z.number().step(1).min(0).default(DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS),
 })
 
 /** Host-side surface exposed as `ctx.rockLlmRelay` for the bot-manager drawer. */
@@ -169,6 +205,25 @@ export function apply(ctx: Context, config: Config): void {
         .find(item => item.agentBotId === routeKey || item.no === routeKey)
       return ref?.agentBotId ?? routeKey
     },
+    resolveBotScope: (agentBotId): ProjectBotScope | undefined => {
+      const identity = ctx.get('seagullIdentity') as IdentityLike | undefined
+      if (identity === undefined) return undefined
+      const ref = [...identity.getClaims(), ...identity.getAssistants()]
+        .find(item => item.agentBotId === agentBotId)
+      if (ref === undefined) return undefined
+      return {
+        ...(ref.projectId === undefined || ref.projectId === '' ? {} : { projectId: ref.projectId }),
+        ...(ref.no === undefined || ref.no === '' ? {} : { no: ref.no }),
+      }
+    },
+    resolveProjectAuth: (projectId) => {
+      const projects = ctx.get('rockProjects') as ProjectAuthSource | undefined
+      return projects?.resolveProjectAuth(projectId)
+    },
+    projectTokenTtlMs: config.projectTokenTtlMs ?? DEFAULT_PROJECT_TOKEN_TTL_MS,
+    projectTokenSkewMs: config.projectTokenSkewMs ?? DEFAULT_PROJECT_TOKEN_SKEW_MS,
+    projectTokenScanMessages: config.projectTokenScanMessages ?? DEFAULT_PROJECT_TOKEN_SCAN_MESSAGES,
+    projectTokenGraceRequests: config.projectTokenGraceRequests ?? DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS,
     onForward: (log) => { logStore?.append(enrichForwardLog(log, ctx.get('seagullIdentity') as IdentityLike | undefined)) },
   })
 

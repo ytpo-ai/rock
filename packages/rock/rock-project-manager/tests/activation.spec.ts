@@ -8,6 +8,7 @@ import {
   keyFingerprint,
   projectFileContent,
   readActivations,
+  readProjectAuthFile,
   removeProjectFile,
   writeActivations,
   writeProjectFile,
@@ -63,7 +64,7 @@ describe('activation', () => {
       removeProjectFile(dir)
       expect(existsSync(join(dir, '.seagull', 'project.json'))).toBe(false)
       // A second call must not throw.
-      expect(() => removeProjectFile(dir)).not.toThrow()
+      expect(() => { removeProjectFile(dir) }).not.toThrow()
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -90,6 +91,24 @@ describe('activation', () => {
       const { writeFileSync } = await import('node:fs')
       writeFileSync(join(dir, ACTIVATIONS_FILE), 'not-json', 'utf8')
       expect(readActivations(dir)).toEqual({})
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('reads the project auth fields and rejects malformed secret files', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'rock-project-manager-'))
+    try {
+      expect(readProjectAuthFile(dir)).toBeNull()
+      writeProjectFile(
+        dir,
+        projectFileContent({ id: 'proj-a', name: 'Project A' }, 'http://127.0.0.1:3100', 'sk-proj-key'),
+      )
+      expect(readProjectAuthFile(dir)).toEqual({ projectId: 'proj-a', botAuthKey: 'sk-proj-key' })
+
+      const { writeFileSync } = await import('node:fs')
+      writeFileSync(join(dir, '.seagull', 'project.json'), '{"schemaVersion":1,"projectId":"proj-a"}', 'utf8')
+      expect(readProjectAuthFile(dir)).toBeNull()
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

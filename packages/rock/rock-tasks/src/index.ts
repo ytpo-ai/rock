@@ -28,8 +28,10 @@ import { presetForToolType } from '@ytpo-ai/rock-bot-manager'
 import { TaskArchiveStore } from './work-records.ts'
 import type { ArchivedTaskSummary, RockOverview, TaskBot, TaskSummary, TaskWorkRecord } from './types.ts'
 import { foldOverview, type OverviewAdapterLog } from './overview.ts'
+import { botMayRunTask, buildProjectTokenMarker } from './project-token.ts'
 
 export type * from './types.ts'
+export { botMayRunTask, buildProjectTokenMarker } from './project-token.ts'
 
 /** Skill body fetched from the cloud for prompt/runtime injection. */
 interface TaskSkillBody {
@@ -180,9 +182,17 @@ export default class RockTasksController extends TypertRemoteService {
     if (this.resolveToolType(botId) === undefined) {
       throw new RemoteError('rockTasks/launchFailed', `bot "${botId}" has no execution backend; bind one in Bot management`, {})
     }
-    const task = await this.postTaskAction(taskId, botId, 'run')
+    const task = await this.fetchTask(taskId)
+    if (task === null) {
+      throw new RemoteError('rockTasks/runFailed', `task "${taskId}" is not in the employee task queue`, {})
+    }
+    // Validate ownership before assigning: another project's bot (or a project
+    // bot on a global task) must not receive the work in the first place.
+    this.assertDispatchAllowed(task, botId)
+    if (task.projectId) this.requireProjectTokenInputs(task.projectId, botId)
+    const assigned = await this.postTaskAction(taskId, botId, 'run')
     try {
-      await this.launchSession(botId, task)
+      await this.launchSession(botId, assigned)
     } catch (error) {
       throw new RemoteError(
         'rockTasks/launchFailed',
@@ -191,7 +201,7 @@ export default class RockTasksController extends TypertRemoteService {
         { cause: error },
       )
     }
-    return task
+    return assigned
   }
 
   /** Submit the task for review (bot-completed → awaiting-review). */
@@ -299,6 +309,80 @@ export default class RockTasksController extends TypertRemoteService {
     return identity?.modelOf(botId) ?? 'seagull-relay'
   }
 
+  /** Resolve the bot's owning project id and number from the identity claims. */
+  private resolveBotIdentity(botId: string): { projectId?: string; no?: string } | undefined {
+    const identity = this.ctx.get('seagullIdentity') as {
+      getClaims(): readonly { agentBotId: string; no?: string; projectId?: string }[]
+      getAssistants(): readonly { agentBotId: string; no?: string; projectId?: string }[]
+    } | undefined
+    if (identity === undefined) return undefined
+    const ref = [...identity.getClaims(), ...identity.getAssistants()].find(item => item.agentBotId === botId)
+    if (ref === undefined) return undefined
+    return {
+      ...(ref.projectId === undefined || ref.projectId === '' ? {} : { projectId: ref.projectId }),
+      ...(ref.no === undefined || ref.no === '' ? {} : { no: ref.no }),
+    }
+  }
+
+  /** Resolve project enablement and the bot-auth key from the project manager. */
+  private projectAuthOf(projectId: string): { enabled: boolean; botAuthKey?: string } | undefined {
+    const projects = this.ctx.get('rockProjects') as {
+      resolveProjectAuth(projectId: string): { enabled: boolean; botAuthKey?: string } | undefined
+    } | undefined
+    return projects?.resolveProjectAuth(projectId)
+  }
+
+  /** Reject a dispatch whose bot and task project ownership do not match. */
+  private assertDispatchAllowed(task: TaskSummary, botId: string): void {
+    const bot = this.resolveBotIdentity(botId)
+    if (botMayRunTask(bot?.projectId, task.projectId)) return
+    throw new RemoteError(
+      'rockTasks/botNotAllowed',
+      `bot "${botId}" belongs to project "${bot?.projectId ?? '(unknown)'}" and cannot run task "${task.id}" in project "${task.projectId ?? '(global)'}"`,
+      {},
+    )
+  }
+
+  /** Require an enabled project with a readable key and a bot number before a project task is assigned. */
+  private requireProjectTokenInputs(projectId: string, botId: string): void {
+    const auth = this.projectAuthOf(projectId)
+    if (auth === undefined || !auth.enabled) {
+      throw new RemoteError(
+        'rockTasks/projectNotEnabled',
+        `project "${projectId}" is not enabled; enable it before dispatching project tasks`,
+        {},
+      )
+    }
+    if (auth.botAuthKey === undefined || auth.botAuthKey.length === 0) {
+      throw new RemoteError(
+        'rockTasks/projectNotEnabled',
+        `project "${projectId}" has no bot-auth key; re-enable it in Project management`,
+        {},
+      )
+    }
+    if ((this.resolveBotIdentity(botId)?.no?.trim() ?? '').length === 0) {
+      throw new RemoteError('rockTasks/runFailed', `bot "${botId}" has no identity number for the project token`, {})
+    }
+  }
+
+  /** Build the project token marker for a project task, or `undefined` for a global task. */
+  private projectTokenFor(task: TaskSummary, botId: string): string | undefined {
+    if (!task.projectId) return undefined
+    const auth = this.projectAuthOf(task.projectId)
+    if (auth === undefined || !auth.enabled || auth.botAuthKey === undefined || auth.botAuthKey.length === 0) {
+      throw new Error(`project "${task.projectId}" is not enabled`)
+    }
+    const no = this.resolveBotIdentity(botId)?.no?.trim() ?? ''
+    if (no.length === 0) throw new Error(`bot "${botId}" has no identity number for the project token`)
+    return buildProjectTokenMarker(task.projectId, no, auth.botAuthKey)
+  }
+
+  /** Fetch one employee-visible task from the cloud queue before dispatching it. */
+  private async fetchTask(taskId: string): Promise<TaskSummary | null> {
+    const tasks = await this.fetchTasks()
+    return tasks.find(task => task.id === taskId) ?? null
+  }
+
   /** Launch the bot's thin-relay session and submit the task as its first message. */
   private async launchSession(botId: string, task: TaskSummary): Promise<void> {
     const toolType = this.resolveToolType(botId)
@@ -329,6 +413,7 @@ export default class RockTasksController extends TypertRemoteService {
     // external subagent (codex/opencode/dsh) as a separate process, so the
     // skill content is injected into the task prompt it forwards.
     const skillBodies = await this.fetchTaskSkills(task.id)
+    const projectToken = this.projectTokenFor(task, botId)
 
     this.ctx.logger.info(`rock-tasks: launchSession resolving preset ${presetId}`)
     const preset = await agentPresets.resolve(presetId)
@@ -371,7 +456,7 @@ export default class RockTasksController extends TypertRemoteService {
     this.records.openTask(task, botId, String(sessionId), cwd)
 
     handle.agent.followup(createUserMessage({
-      content: [{ type: 'text', text: this.taskPrompt(task, botId, skillBodies) }],
+      content: [{ type: 'text', text: this.taskPrompt(task, botId, skillBodies, projectToken) }],
       source: { kind: 'user' },
     }))
     this.ctx.logger.info(`rock-tasks: launchSession followup submitted for ${sessionId}`)
@@ -385,7 +470,12 @@ export default class RockTasksController extends TypertRemoteService {
    * Build the task prompt with the task context + receipt contract,
    * prepending skill content for codex/opencode tools.
    */
-  private taskPrompt(task: TaskSummary, botId: string, skillBodies?: TaskSkillBody[] | null): string {
+  private taskPrompt(
+    task: TaskSummary,
+    botId: string,
+    skillBodies?: TaskSkillBody[] | null,
+    projectToken?: string,
+  ): string {
     const prompt = [task.title, task.description].filter(text => text.length > 0).join('\n\n')
     const workspace = this.ctx.get('rockWorkspace') as {
       resolveTaskPath(taskId: string, projectId?: string | null): string
@@ -401,7 +491,8 @@ export default class RockTasksController extends TypertRemoteService {
       skillPrefix = `\n\n以下技能指令在执行任务时应遵循：\n\n${blocks.join('\n\n')}\n\n---\n\n`
     }
 
-    return `${skillPrefix}${prompt}\n\n---\n执行要求：\n- 执行任务时优先遵循目标仓库根目录的 AGENTS.md（含开工前必读文档与 Git 工作流规范）。\n\n任务上下文：\n- taskId: ${task.id}\n- projectId: ${task.projectId ?? '(无)'}\n- botId: ${botId}\n- 任务归档文件（追加回执到此文件）: ${receiptPath}`
+    const tokenLine = projectToken === undefined ? '' : `\n- projectToken: ${projectToken}`
+    return `${skillPrefix}${prompt}\n\n---\n执行要求：\n- 执行任务时优先遵循目标仓库根目录的 AGENTS.md（含开工前必读文档与 Git 工作流规范）。\n\n任务上下文：\n- taskId: ${task.id}\n- projectId: ${task.projectId ?? '(无)'}\n- botId: ${botId}${tokenLine}\n- 任务归档文件（追加回执到此文件）: ${receiptPath}`
   }
 
   /** Register the launched DSH session (sessionId → bot + taskId) so the gateway can validate reported events and link them to the task. */
