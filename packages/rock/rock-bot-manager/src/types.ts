@@ -206,6 +206,8 @@ export interface LlmProxyChecklist {
   modelName: string
   /** Wire protocols the bound channel supports, for the protocol selector/display. */
   supportedProtocols?: string[]
+  /** bot 默认推理等级（`enabled` 时的 `effort` 档位，如 none/minimal/low/medium/high/xhigh）；缺省表示模型不支持推理或未配置默认。 */
+  reasoning?: { enabled: boolean; effort?: string }
 }
 
 /** One skill the cloud marks for installation on the deployment's execution backend. */
