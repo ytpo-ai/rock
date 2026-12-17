@@ -19,6 +19,7 @@ import type {
   LlmModelInfo,
   LlmProviderInfo,
   LlmResolvedModelInfo,
+  ReasoningEffortId,
   RequestMessage,
   StreamChunk,
   TokenUsage,
@@ -38,6 +39,12 @@ const WIRE_PROTOCOL_PATH: Readonly<Record<WireProtocol, string>> = {
   'openai-responses': '/responses',
   'chat-completions': '/chat/completions',
 }
+
+/** Seagull 推理等级档位（与云端 `AIModel.reasoning.effort` 对齐），从低到高。 */
+const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const
+
+/** 默认档位：与 seagull 模型库默认 effort 对齐。 */
+const DEFAULT_REASONING_EFFORT = 'medium'
 
 /** Session header stamped on relayed requests so the cloud groups calls under the DSH session id. */
 const ROCK_SESSION_ID_HEADER = 'x-rock-session-id'
@@ -491,6 +498,10 @@ export class CloudLlmAdapter extends LlmAdapter {
       inputModalities: ['text'],
       context: { contextWindow: 128_000 },
       defaultMaxTokens: DEFAULT_MAX_TOKENS,
+      reasoning: {
+        efforts: REASONING_EFFORTS.map(id => ({ id: brandString<ReasoningEffortId>(id), name: id })),
+        defaultEffort: brandString<ReasoningEffortId>(DEFAULT_REASONING_EFFORT),
+      },
     })
   }
 
@@ -603,6 +614,7 @@ export class CloudLlmAdapter extends LlmAdapter {
   private buildChatBody(options: GenerateOptions): Record<string, unknown> {
     return {
       model: options.model,
+      ...options.reasoningEffort === undefined ? {} : { reasoning_effort: options.reasoningEffort },
       ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
       messages: [
         ...options.system === undefined ? [] : [{ role: 'system', content: options.system }],
@@ -622,6 +634,7 @@ export class CloudLlmAdapter extends LlmAdapter {
     for (const message of options.messages) input.push(...messageToResponsesInput(message))
     return {
       model: options.model,
+      ...options.reasoningEffort === undefined ? {} : { reasoning_effort: options.reasoningEffort },
       ...options.system === undefined || options.system.length === 0 ? {} : { instructions: options.system },
       ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
       input,
@@ -637,6 +650,7 @@ export class CloudLlmAdapter extends LlmAdapter {
     const system = this.anthropicSystemOf(options)
     return {
       model: options.model,
+      ...options.reasoningEffort === undefined ? {} : { reasoning_effort: options.reasoningEffort },
       ...system === undefined ? {} : { system },
       ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
       messages: messagesToAnthropic(options.messages),

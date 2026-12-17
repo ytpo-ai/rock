@@ -178,6 +178,26 @@ describe('CloudLlmAdapter', () => {
     })
   })
 
+  it('declares the Seagull reasoning-effort levels on exact model resolution', async () => {
+    const resolved = await adapter().resolveModel('seagull-cloud', 'seagull-relay')
+    expect(resolved.reasoning?.efforts.map(effort => effort.name)).toEqual(['none', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+    expect(resolved.reasoning?.defaultEffort).toBe('medium')
+  })
+
+  it('forwards the selected reasoning effort as reasoning_effort on the request body', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse([
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}',
+    ]))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter().stream(options({ reasoningEffort: 'high' as never }))) chunks.push(chunk)
+
+    const [, init] = fetchMock.mock.calls[0]! as [string, RequestInit]
+    const body = requestBody(init)
+    expect(body.reasoning_effort).toBe('high')
+  })
+
   it('rejects an unconfigured provider route', async () => {
     const stream = adapter().stream(options({ provider: 'unknown' }))
     await expect((async () => {

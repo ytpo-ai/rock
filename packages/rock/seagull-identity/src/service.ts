@@ -119,6 +119,22 @@ export class SeagullIdentityService {
     return ref?.model?.supportedProtocols
   }
 
+  /**
+   * Resolve a bot's default reasoning level from the claim-projected model, or
+   * `undefined` when the bot has none or reasoning is disabled. Local bots carry
+   * their own `llm.reasoning` mapping (level → value), not a single default effort.
+   * @param agentBotId - the claimed bot or assistant id.
+   * @returns `{ enabled, effort }`, or `undefined` when unset or disabled.
+   */
+  reasoningOf(agentBotId: string): { enabled: boolean; effort?: string } | undefined {
+    const local = this.localBots.find(bot => bot.id === agentBotId)
+    if (local !== undefined) return undefined
+    const ref = [...this.claims, ...this.assistants].find(item => item.agentBotId === agentBotId)
+    const reasoning = ref?.model?.reasoning
+    if (reasoning === undefined || reasoning.enabled !== true) return undefined
+    return { enabled: true, ...(typeof reasoning.effort === 'string' && reasoning.effort.length > 0 ? { effort: reasoning.effort } : {}) }
+  }
+
   /** Render the agent-loop agent entries for every claimed bot and local bot. */
   renderAgents(): RenderedAgent[] {
     const byId = new Map<string, RenderedAgent>()

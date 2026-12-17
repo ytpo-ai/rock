@@ -78,6 +78,7 @@ async function mountController(options: {
     getAssistants: () => [],
     toolBindingOf: () => 'codex',
     modelOf: () => 'seagull-relay',
+    reasoningOf: () => undefined,
   })
   ctx.provide('rockProjects', {
     resolveProjectAuth: (projectId: string) => options.projectAuth[projectId],

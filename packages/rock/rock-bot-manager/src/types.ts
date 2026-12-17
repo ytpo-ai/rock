@@ -134,6 +134,8 @@ export interface BotModelInfo {
   name?: string
   /** Wire protocols the bound channel supports (anthropic-messages / openai-responses / chat-completions). */
   supportedProtocols?: string[]
+  /** bot 默认推理等级（云端 `agent.model.reasoning`，effort 档位，如 none/minimal/low/medium/high/xhigh）。 */
+  reasoning?: { enabled: boolean; effort?: string; verbosity?: string }
 }
 
 /** Structured outcome of a card's "test" action against a bot's bound tool. */

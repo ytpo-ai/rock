@@ -232,4 +232,38 @@ describe('SeagullIdentityService', () => {
     expect(service.supportedProtocolsOf('assistant-1')).toEqual(['anthropic-messages', 'chat-completions'])
     expect(service.supportedProtocolsOf('unknown')).toBeUndefined()
   })
+
+  it('resolves a bot default reasoning level, or undefined when absent or disabled', async () => {
+    const fetchJson = vi.fn().mockResolvedValue({
+      data: {
+        claims: [{
+          agentBotId: 'agent-bot-C',
+          employeeId: 'employee-a',
+          claimedAt: '2026-11-14T00:00:00.000Z',
+          model: { provider: 'deepseek', model: 'deepseek-v4-flash', name: 'deepseek-v4-flash', reasoning: { enabled: true, effort: 'high' } },
+        }, {
+          agentBotId: 'agent-bot-D',
+          employeeId: 'employee-a',
+          claimedAt: '2026-11-14T00:00:00.000Z',
+          model: { provider: 'deepseek', model: 'deepseek-v4-flash', name: 'deepseek-v4-flash', reasoning: { enabled: false, effort: 'high' } },
+        }],
+        assistants: [],
+      },
+    })
+
+    const service = new SeagullIdentityService({
+      gatewayUrl: 'http://gateway.test/claims',
+      employeeId: 'employee-a',
+      bindings: {},
+      defaultToolType: 'codex',
+      defaultProvider: 'seagull-cloud',
+      defaultModel: 'seagull-relay',
+      fetchJson,
+    })
+    await service.sync()
+
+    expect(service.reasoningOf('agent-bot-C')).toEqual({ enabled: true, effort: 'high' })
+    expect(service.reasoningOf('agent-bot-D')).toBeUndefined()
+    expect(service.reasoningOf('unknown')).toBeUndefined()
+  })
 })
