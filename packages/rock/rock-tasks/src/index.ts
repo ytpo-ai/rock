@@ -189,6 +189,7 @@ export default class RockTasksController extends TypertRemoteService {
     // Validate ownership before assigning: another project's bot (or a project
     // bot on a global task) must not receive the work in the first place.
     this.assertDispatchAllowed(task, botId)
+    this.requireBotProjectAuth(botId)
     if (task.projectId) this.requireProjectTokenInputs(task.projectId, botId)
     const assigned = await this.postTaskAction(taskId, botId, 'run')
     try {
@@ -363,6 +364,20 @@ export default class RockTasksController extends TypertRemoteService {
     }
     if ((this.resolveBotIdentity(botId)?.no?.trim() ?? '').length === 0) {
       throw new RemoteError('rockTasks/runFailed', `bot "${botId}" has no identity number for the project token`, {})
+    }
+  }
+
+  /** Require a project bot's owning project to have a readable auth key before launching. */
+  private requireBotProjectAuth(botId: string): void {
+    const projectId = this.resolveBotIdentity(botId)?.projectId?.trim() ?? ''
+    if (projectId.length === 0) return
+    const auth = this.projectAuthOf(projectId)
+    if (auth === undefined || auth.botAuthKey === undefined || auth.botAuthKey.length === 0) {
+      throw new RemoteError(
+        'rockTasks/projectKeyUnavailable',
+        `bot "${botId}" belongs to project "${projectId}" which has no bot-auth key; enable the project in Project management`,
+        {},
+      )
     }
   }
 

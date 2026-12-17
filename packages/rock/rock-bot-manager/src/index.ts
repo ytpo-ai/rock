@@ -603,9 +603,9 @@ export default class RockBotController extends TypertRemoteService {
     try {
       let deployBot: ResolvedDeployBot & { deploySkills: DeploySkill[] } = current
       if (bot.deployMcp) {
-        const mcp = await this.resolveMcpChecklist(bot.id)
+        const mcp = this.resolveMcpChecklist(bot.id)
         if (mcp === null) {
-          this.settleDeploy(bot.id, 'failed', 'failed to resolve bot MCP key (connector key unavailable or mcp-key endpoint failed)')
+          this.settleDeploy(bot.id, 'failed', 'failed to resolve bot MCP relay endpoint (llm relay unavailable)')
           return
         }
         deployBot = { ...current, mcp }
@@ -841,31 +841,20 @@ export default class RockBotController extends TypertRemoteService {
   }
 
   /**
-   * Resolve the MCP endpoint URL + bot key for one bot via the connector-authorized
-   * `/v1/bots/{id}/mcp-key` endpoint; null when the connector key is unavailable or the call fails.
+   * Resolve the MCP endpoint URL + key for one bot: the relay's
+   * `/v1/bots/{no}/mcp` endpoint with the relay bearer key. The relay admits
+   * `tools/call` only for a token registered by the LLM path, so the executor's
+   * MCP config points here instead of directly at the cloud `/api/v1/mcp`.
    */
-  private async resolveMcpChecklist(agentBotId: string): Promise<{ mcpUrl: string; mcpApiKey: string } | null> {
-    const record = this.optionalOnboarding()?.getRecord()
-    if (record === null || record === undefined || record.baseUrl.length === 0 || record.key.length === 0) {
-      return null
-    }
-    const endpoint = `${record.baseUrl}/v1/bots/${encodeURIComponent(agentBotId)}/mcp-key`
-    try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${record.key}` },
-      })
-      if (!response.ok) {
-        this.ctx.logger.warn(`rock-bot-manager: mcp-key fetch failed HTTP ${response.status} for ${agentBotId}`)
-        return null
-      }
-      const body = (await response.json()) as { data?: { apiKey?: string } }
-      const apiKey = body.data?.apiKey
-      if (typeof apiKey !== 'string' || apiKey.length === 0) return null
-      return { mcpUrl: `${record.baseUrl}/api/v1/mcp`, mcpApiKey: apiKey }
-    } catch (error) {
-      this.ctx.logger.warn(`rock-bot-manager: mcp-key fetch failed for ${agentBotId}: ${messageOf(error)}`)
-      return null
+  private resolveMcpChecklist(agentBotId: string): { mcpUrl: string; mcpApiKey: string } | null {
+    const relay = this.optionalRelay()
+    if (relay === undefined) return null
+    const facts = relay.getFacts()
+    const ref = this.cloudBotRef(agentBotId)
+    const no = ref?.no ?? ref?.name ?? agentBotId
+    return {
+      mcpUrl: `${facts.baseUrl.replace(/\/$/, '')}/v1/bots/${encodeURIComponent(no)}/mcp`,
+      mcpApiKey: facts.apiKey,
     }
   }
 
