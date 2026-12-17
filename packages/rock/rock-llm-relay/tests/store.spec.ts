@@ -1,0 +1,80 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { DEFAULT_SESSION_AUTH_TTL_MS, RelayStore } from '../src/store.ts'
+import type { SessionAuthEntry } from '../src/types.ts'
+
+function entry(overrides: Partial<SessionAuthEntry> = {}): SessionAuthEntry {
+  return {
+    sessionId: 'rock-1',
+    botNo: 'B0005',
+    projectId: 'proj-a',
+    createTs: Date.now(),
+    isProjectAuthValidated: true,
+    ...overrides,
+  }
+}
+
+describe('RelayStore', () => {
+  const dirs: string[] = []
+
+  async function makeStore(): Promise<{ store: RelayStore; dir: string }> {
+    const dir = await mkdtemp(join(tmpdir(), 'relay-store-'))
+    dirs.push(dir)
+    const paths = () => ({
+      sessionsPath: join(dir, 'relay-sessions.json'),
+      authPath: join(dir, 'relay-session-auth.json'),
+    })
+    return { store: new RelayStore(paths), dir }
+  }
+
+  afterEach(async () => {
+    await Promise.all(dirs.map(dir => rm(dir, { recursive: true, force: true })))
+    dirs.length = 0
+  })
+
+  it('persists and reloads derived sessions and registered tokens', async () => {
+    const { store, dir } = await makeStore()
+    store.derivedSessions.set('fp-1', [{ sessionId: 'rock-relay-1', maxMessageCount: 2, createdAt: Date.now() }])
+    store.registerSessionAuth('token-1', entry())
+    await store.persist()
+
+    const reloaded = new RelayStore(() => ({
+      sessionsPath: join(dir, 'relay-sessions.json'),
+      authPath: join(dir, 'relay-session-auth.json'),
+    }))
+    await reloaded.load()
+    expect(reloaded.derivedSessions.get('fp-1')).toHaveLength(1)
+    expect(reloaded.lookupSessionAuth('token-1')?.sessionId).toBe('rock-1')
+  })
+
+  it('drops expired tokens on load', async () => {
+    const { store, dir } = await makeStore()
+    store.registerSessionAuth('expired', entry({ createTs: Date.now() - DEFAULT_SESSION_AUTH_TTL_MS - 1000 }))
+    store.registerSessionAuth('fresh', entry())
+    await store.persist()
+
+    const reloaded = new RelayStore(() => ({
+      sessionsPath: join(dir, 'relay-sessions.json'),
+      authPath: join(dir, 'relay-session-auth.json'),
+    }))
+    await reloaded.load()
+    expect(reloaded.lookupSessionAuth('expired')).toBeUndefined()
+    expect(reloaded.lookupSessionAuth('fresh')).toBeDefined()
+  })
+
+  it('drops a token once past its TTL on lookup', () => {
+    const store = new RelayStore()
+    store.registerSessionAuth('token-ttl', entry({ createTs: 1000 }))
+    expect(store.lookupSessionAuth('token-ttl', 1000)).toBeDefined()
+    expect(store.lookupSessionAuth('token-ttl', 1000 + DEFAULT_SESSION_AUTH_TTL_MS + 1)).toBeUndefined()
+  })
+
+  it('evicts the oldest token past the entry cap', () => {
+    const store = new RelayStore()
+    for (let i = 0; i < 2001; i += 1) store.registerSessionAuth(`token-${i}`, entry())
+    expect(store.lookupSessionAuth('token-0')).toBeUndefined()
+    expect(store.lookupSessionAuth('token-2000')).toBeDefined()
+  })
+})

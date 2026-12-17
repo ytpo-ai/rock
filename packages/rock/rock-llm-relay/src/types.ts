@@ -3,6 +3,8 @@
  * resolved connection facts shared between the relay server and the plugin.
  */
 
+import type { RelayStore } from './store.ts'
+
 /** HTTP header names the relay stamps onto every forwarded request. */
 export const PROVENANCE_HEADERS = {
   agentBotId: 'x-seagull-agent-bot-id',
@@ -48,6 +50,10 @@ export interface RockLlmRelayOptions {
   forward?: (url: string, init: RequestInit) => Promise<Response>
   /** Record one forwarding attempt (success or failure); the plugin enriches and persists it. */
   onForward?: (log: RelayForwardLog) => void
+  /** Persistence for derived sessions and the `botSessionAuth` registration table; defaults to in-memory only. */
+  store?: RelayStore
+  /** Report a persistence failure (best-effort); defaults to silent. */
+  onPersistError?: (error: unknown) => void
 }
 
 /** Host-side facts the relay exposes to other plugins (the bot-manager drawer). */
@@ -91,7 +97,7 @@ export interface ProjectAuth {
 
 /** One parsed `[SEAGULL-BOT-AUTH v1 ...]` marker from the conversation context. */
 export interface ProjectTokenClaim {
-  /** Project id the token was issued for. */
+  /** Project id the token was issued for; empty for a global bot. */
   projectId: string
   /** Bot number (工号) the token was issued for. */
   botNo: string
@@ -99,6 +105,8 @@ export interface ProjectTokenClaim {
   ts: number
   /** Lowercase hex HMAC-SHA256 signature. */
   sig: string
+  /** The exact marker text (used as the token registration key). */
+  raw: string
 }
 
 /** Rejection code returned by the project token gate and stored in the forward log. */
@@ -112,6 +120,32 @@ export interface SessionBinding {
   projectId?: string
   /** Grace requests consumed while the project bot has not presented a token yet. */
   pendingRequests: number
+}
+
+/** One fingerprint-derived session persisted across relay restarts. */
+export interface DerivedSession {
+  /** Derived session id (`rock-relay-<uuid>`). */
+  sessionId: string
+  /** sha256 of the first assistant reply; set once a session has a reply. */
+  replyHash?: string
+  /** Highest message count observed for the session; the next-generation watermark. */
+  maxMessageCount: number
+  /** Epoch-millisecond timestamp of first derivation. */
+  createdAt: number
+}
+
+/** One registered `botSessionAuth` token → session mapping (the token is the map key). */
+export interface SessionAuthEntry {
+  /** The rock/tool session id that presented the token. */
+  sessionId: string
+  /** Bot number (工号) the token was issued for. */
+  botNo: string
+  /** Project the token was issued for; empty for a global bot. */
+  projectId: string
+  /** Epoch-millisecond registration timestamp. */
+  createTs: number
+  /** Whether the token was verified against a real project bot-auth key (false for the global default key). */
+  isProjectAuthValidated: boolean
 }
 
 /** One recorded LLM-relay forwarding attempt. */

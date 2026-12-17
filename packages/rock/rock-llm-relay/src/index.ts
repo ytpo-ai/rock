@@ -24,6 +24,7 @@ import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { join } from 'node:path'
 import { RotatingJsonlLog } from '@ytpo-ai/rock-log-store'
 import { RelayKeyService } from './key-service.ts'
+import { RelayStore } from './store.ts'
 import {
   DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS,
   DEFAULT_PROJECT_TOKEN_SCAN_MESSAGES,
@@ -189,6 +190,17 @@ export function apply(ctx: Context, config: Config): void {
     port,
     localKey: keyService.getKey(),
     cloudBaseUrl: config.cloudBaseUrl,
+    store: new RelayStore(() => {
+      const dir = rockDataDirOrUndefined(ctx)
+      if (dir === undefined) return {}
+      return {
+        sessionsPath: join(dir, 'relay-sessions.json'),
+        authPath: join(dir, 'relay-session-auth.json'),
+      }
+    }),
+    onPersistError: (error) => {
+      ctx.logger.warn(`rock-llm-relay: failed to persist relay state: ${messageOf(error)}`)
+    },
     resolveConnectorKey: () => {
       const onboarding = ctx.get('rockOnboarding') as { getRecord(): { key: string } | null } | undefined
       return onboarding?.getRecord()?.key
@@ -251,6 +263,13 @@ function resolveRockDataFile(ctx: Context, filename: string): string {
   const workspace = ctx.get('rockWorkspace') as { rockDataDir(): string } | undefined
   if (workspace === undefined) throw new Error('rockWorkspace service unavailable')
   return join(workspace.rockDataDir(), filename)
+}
+
+/** Resolve the Rock data dir, or undefined until the workspace is initialized. */
+function rockDataDirOrUndefined(ctx: Context): string | undefined {
+  const workspace = ctx.get('rockWorkspace') as { isInitialized(): boolean; rockDataDir(): string } | undefined
+  if (workspace === undefined || !workspace.isInitialized()) return undefined
+  return workspace.rockDataDir()
 }
 
 /**

@@ -8,8 +8,10 @@
  */
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { RelayStore } from './store.ts'
 import {
   PROVENANCE_HEADERS,
+  type DerivedSession,
   type ProjectAuth,
   type ProjectBotScope,
   type ProjectTokenClaim,
@@ -34,8 +36,15 @@ export const DEFAULT_PROJECT_TOKEN_SCAN_MESSAGES = 30
 /** Default number of requests a project bot may make before presenting a token when its identity skill is present. */
 export const DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS = 3
 
-/** Fixed marker format shared with the `seagull-bot-token` binary. */
-const PROJECT_TOKEN_MARKER_PATTERN = /\[SEAGULL-BOT-AUTH v1 project=([^\s\]]+) bot=([^\s\]]+) ts=(\d+) sig=([0-9a-fA-F]{64})\]/g
+/**
+ * Default HMAC key used to sign a global bot's token when the executor has no
+ * `.seagull/project.json`. It is the `seagull-bot-token` fallback key: a
+ * `sk-proj-` prefix followed by 64 zeroes (projectId is empty for global bots).
+ */
+export const DEFAULT_GLOBAL_BOT_AUTH_KEY = `sk-proj-${'0'.repeat(64)}`
+
+/** Fixed marker format shared with the `seagull-bot-token` binary (project id may be empty for a global bot). */
+const PROJECT_TOKEN_MARKER_PATTERN = /\[SEAGULL-BOT-AUTH v1 project=([^\s\]]*) bot=([^\s\]]+) ts=(\d+) sig=([0-9a-fA-F]{64})\]/g
 
 /** Wire protocol inferred from a relay path suffix. */
 const WIRE_PROTOCOL_BY_PATH_SUFFIX: Readonly<Record<string, string>> = {
@@ -109,7 +118,7 @@ export function extractProjectTokenClaims(texts: readonly string[]): ProjectToke
       const sig = match[4]
       if (projectId === undefined || botNo === undefined || sig === undefined) continue
       if (!Number.isSafeInteger(ts)) continue
-      claims.push({ projectId, botNo, ts, sig: sig.toLowerCase() })
+      claims.push({ projectId, botNo, ts, sig: sig.toLowerCase(), raw: match[0] })
     }
   }
   return claims
@@ -135,6 +144,8 @@ export interface ProjectTokenVerification {
   valid: boolean
   /** Project declared by a valid claim. */
   projectId?: string
+  /** The exact marker text of a valid claim (used as the token registration key). */
+  token?: string
   /** Machine-readable rejection code when invalid. */
   code?: ProjectTokenRejectionCode
   /** Secret-free diagnostic when invalid. */
@@ -163,20 +174,21 @@ export function verifyProjectTokenClaim(
     return invalidProjectToken('token project does not match bot project')
   }
   const auth = options.resolveProjectAuth(claim.projectId)
-  if (auth === undefined || auth.botAuthKey === undefined || auth.botAuthKey.length === 0) {
+  const key = auth?.botAuthKey ?? (claim.projectId === '' ? DEFAULT_GLOBAL_BOT_AUTH_KEY : undefined)
+  if (key === undefined || key.length === 0) {
     return invalidProjectToken('project auth key unavailable')
   }
   const age = now - claim.ts
   if (age > ttlMs + skewMs) return invalidProjectToken('token expired')
   if (age < -skewMs) return invalidProjectToken('token timestamp is in the future')
-  const expected = createHmac('sha256', auth.botAuthKey)
+  const expected = createHmac('sha256', key)
     .update(`${claim.projectId}|${claim.botNo}|${claim.ts}`)
     .digest()
   const actual = Buffer.from(claim.sig, 'hex')
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
     return invalidProjectToken('token signature mismatch')
   }
-  return { valid: true, projectId: claim.projectId }
+  return { valid: true, projectId: claim.projectId, token: claim.raw }
 }
 
 /** Build an invalid-token verification result. */
@@ -204,8 +216,8 @@ function hasIdentitySkill(texts: readonly string[], botNo: string | undefined): 
 /** Loopback LLM relay: forwards external-tool calls to the cloud Proxy. */
 export class RockLlmRelay {
   private server: Server | undefined
-  /** 请求内容指纹 → 派生会话列表（一个指纹下可有多代会话；首次出现记录创建时间）。 */
-  private readonly derivedSessions = new Map<string, DerivedSession[]>()
+  /** Persisted derived sessions + `botSessionAuth` token registration table. */
+  private readonly store: RelayStore
   /** Project-token validation state per (agent bot id, session id). */
   private readonly sessionBindings = new Map<string, SessionBinding>()
   /** 指纹条目上限，避免长驻 relay 内存无限增长（FIFO 淘汰）。 */
@@ -215,10 +227,13 @@ export class RockLlmRelay {
   /** Project-token binding entries cap, avoiding unbounded growth (FIFO eviction). */
   private static readonly MAX_SESSION_BINDINGS = 2000
 
-  constructor(private readonly options: RockLlmRelayOptions) {}
+  constructor(private readonly options: RockLlmRelayOptions) {
+    this.store = options.store ?? new RelayStore()
+  }
 
   /** Start listening and resolve with the bound port. */
   async start(): Promise<number> {
+    await this.store.load()
     const server = createServer((req, res) => { void this.handle(req, res) })
     this.server = server
     await new Promise<void>((resolve, reject) => {
@@ -263,6 +278,10 @@ export class RockLlmRelay {
     }
     route.agentBotId = resolvedAgentBotId
     const startedAt = new Date().toISOString()
+    if (route.pathSuffix === '/mcp') {
+      await this.handleMcp(req, res, route, startedAt)
+      return
+    }
     try {
       const info = relayModelInfo(await this.readBody(req))
       const fingerprintSessionId = info.fingerprint === undefined
@@ -335,7 +354,7 @@ export class RockLlmRelay {
    * @returns the derived session id for this request.
    */
   private sessionForFingerprint(fingerprint: string, replyHash: string | undefined, messageCount: number): string {
-    const sessions = this.derivedSessions.get(fingerprint)
+    const sessions = this.store.derivedSessions.get(fingerprint)
     if (replyHash !== undefined && sessions !== undefined) {
       const matched = sessions.find(session => session.replyHash === replyHash)
       if (matched !== undefined) {
@@ -361,7 +380,7 @@ export class RockLlmRelay {
 
   /** Mint and cache one derived session for a fingerprint. */
   private startDerivedSession(fingerprint: string, replyHash: string | undefined, messageCount: number): string {
-    const sessions = this.derivedSessions.get(fingerprint) ?? []
+    const sessions = this.store.derivedSessions.get(fingerprint) ?? []
     const session: DerivedSession = {
       sessionId: `rock-relay-${randomUUID()}`,
       ...(replyHash === undefined ? {} : { replyHash }),
@@ -370,11 +389,12 @@ export class RockLlmRelay {
     }
     sessions.push(session)
     if (sessions.length > RockLlmRelay.MAX_SESSIONS_PER_FINGERPRINT) sessions.shift()
-    this.derivedSessions.set(fingerprint, sessions)
-    if (this.derivedSessions.size > RockLlmRelay.MAX_DERIVED_FINGERPRINTS) {
-      const oldest = this.derivedSessions.keys().next().value
-      if (oldest !== undefined) this.derivedSessions.delete(oldest)
+    this.store.derivedSessions.set(fingerprint, sessions)
+    if (this.store.derivedSessions.size > RockLlmRelay.MAX_DERIVED_FINGERPRINTS) {
+      const oldest = this.store.derivedSessions.keys().next().value
+      if (oldest !== undefined) this.store.derivedSessions.delete(oldest)
     }
+    this.persistNow()
     return session.sessionId
   }
 
@@ -404,6 +424,7 @@ export class RockLlmRelay {
       const verified = this.verifyProjectClaims(claims, scope)
       if (verified.valid && verified.projectId !== undefined) {
         this.rememberBinding(bindingKey, { validated: true, projectId: verified.projectId, pendingRequests: 0 })
+        this.registerSessionAuth(verified, scope, sessionKey)
         return { allowed: true, projectId: verified.projectId }
       }
       return this.rejectProjectToken(verified.code ?? 'project_token_invalid')
@@ -453,6 +474,99 @@ export class RockLlmRelay {
       const oldest = this.sessionBindings.keys().next().value
       if (oldest !== undefined) this.sessionBindings.delete(oldest)
     }
+  }
+
+  /** Register a verified token so the MCP path can admit tool calls for this session. */
+  private registerSessionAuth(
+    verified: ProjectTokenVerification,
+    scope: ProjectBotScope | undefined,
+    sessionKey: string,
+  ): void {
+    const token = verified.token
+    if (token === undefined) return
+    const projectId = verified.projectId ?? ''
+    this.store.registerSessionAuth(token, {
+      sessionId: sessionKey,
+      botNo: scope?.no?.trim() ?? '',
+      projectId,
+      createTs: Date.now(),
+      isProjectAuthValidated: projectId.length > 0,
+    })
+    this.persistNow()
+  }
+
+  /** Persist the store best-effort, reporting failures through the plugin hook. */
+  private persistNow(): void {
+    void this.store.persist().catch((error: unknown) => {
+      this.options.onPersistError?.(error)
+    })
+  }
+
+  /** Forward one MCP JSON-RPC request verbatim to the cloud MCP endpoint. */
+  private async forwardMcp(route: RelayRoute, rawBody: string): Promise<Response> {
+    const url = `${this.options.cloudBaseUrl.replace(/\/$/, '')}/api/v1/mcp`
+    const headers = new Headers()
+    headers.set('content-type', 'application/json')
+    headers.set(PROVENANCE_HEADERS.agentBotId, route.agentBotId)
+    headers.set(PROVENANCE_HEADERS.connectorClientId, this.options.connectorClientId)
+    headers.set(PROVENANCE_HEADERS.relayed, 'true')
+    headers.set(PROVENANCE_HEADERS.llmSource, 'llm-relay')
+    const employeeId = this.options.resolveEmployeeId(route.agentBotId)
+    if (employeeId !== undefined) headers.set(PROVENANCE_HEADERS.employeeId, employeeId)
+    const connectorKey = this.options.resolveConnectorKey?.()
+    if (connectorKey !== undefined && connectorKey !== '') headers.set('authorization', `Bearer ${connectorKey}`)
+
+    const doForward = this.options.forward ?? ((target: string, init: RequestInit) => fetch(target, init))
+    return doForward(url, { method: 'POST', headers, body: rawBody })
+  }
+
+  /**
+   * Handle one `/mcp` relay request: admit `tools/call` only when the presented
+   * `botSessionAuth` is registered, then forward the body unchanged.
+   */
+  private async handleMcp(
+    req: IncomingMessage,
+    res: ServerResponse,
+    route: RelayRoute,
+    startedAt: string,
+  ): Promise<void> {
+    const rawBody = await this.readBody(req)
+    const info: RelayModelInfo = { messageCount: 0, messageTexts: [], mappedBody: rawBody }
+    let record: Record<string, unknown> | undefined
+    try {
+      const parsed: unknown = JSON.parse(rawBody)
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) record = parsed as Record<string, unknown>
+    } catch {
+      // Fall through with `record` undefined and reject below.
+    }
+    if (record?.method === 'tools/call') {
+      const params = (record.params ?? {}) as Record<string, unknown>
+      const args = (params.arguments ?? {}) as Record<string, unknown>
+      const token = typeof args.botSessionAuth === 'string' && args.botSessionAuth.length > 0 ? args.botSessionAuth : undefined
+      const entry = token === undefined ? undefined : this.store.lookupSessionAuth(token)
+      if (entry === undefined) {
+        this.record(route, info, this.sessionIds(req), startedAt, 403, 'bot_session_auth_required')
+        this.writeJson(res, 403, {
+          type: 'error',
+          error: {
+            message: 'MCP tool call requires a registered botSessionAuth',
+            type: 'authentication_error',
+            code: 'bot_session_auth_required',
+          },
+        })
+        return
+      }
+    }
+    let upstream: Response
+    try {
+      upstream = await this.forwardMcp(route, rawBody)
+    } catch (error) {
+      this.record(route, info, this.sessionIds(req), startedAt, undefined, diagnosticOf(error))
+      this.writeJson(res, 502, { error: { message: diagnosticOf(error) } })
+      return
+    }
+    this.record(route, info, this.sessionIds(req), startedAt, upstream.status)
+    await this.pipeResponse(res, upstream)
   }
 
   private async forward(
@@ -613,15 +727,6 @@ interface ProjectGateResult {
   code?: ProjectTokenRejectionCode
   status?: number
   message?: string
-}
-
-/** Cache entry for one fingerprint-derived session. */
-interface DerivedSession {
-  sessionId: string
-  /** 首条 assistant 回复的 sha256；有值后按 (fingerprint, replyHash) 匹配。 */
-  replyHash?: string
-  maxMessageCount: number
-  createdAt: number
 }
 
 /** Collect text fragments from one content value, including nested tool results. */
