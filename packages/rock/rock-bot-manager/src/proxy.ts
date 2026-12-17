@@ -53,6 +53,7 @@ export function buildLlmProxyChecklist(
   facts: RelayFacts,
   wireProtocol: WireProtocol,
   supportedProtocols?: string[],
+  reasoning?: { enabled: boolean; effort?: string },
 ): LlmProxyChecklist {
   return {
     botId: id,
@@ -66,6 +67,7 @@ export function buildLlmProxyChecklist(
     modelId,
     modelName: `${modelId}/${no}`,
     ...supportedProtocols === undefined ? {} : { supportedProtocols },
+    ...reasoning === undefined ? {} : { reasoning },
   }
 }
 

@@ -256,7 +256,11 @@ export default class RockBotController extends TypertRemoteService {
       : deployedProtocol !== undefined && (supported.length === 0 || supported.includes(deployedProtocol))
         ? deployedProtocol
         : defaultWireProtocol(supportedProtocols)
-    return buildLlmProxyChecklist(id, no, modelId, relay.getFacts(), selected, supportedProtocols)
+    const botReasoning = ref?.model?.reasoning
+    const reasoning = botReasoning === undefined
+      ? undefined
+      : { enabled: botReasoning.enabled, ...(typeof botReasoning.effort === 'string' ? { effort: botReasoning.effort } : {}) }
+    return buildLlmProxyChecklist(id, no, modelId, relay.getFacts(), selected, supportedProtocols, reasoning)
   }
 
   /** Unified bot rows across local, claimed, and assistant sources (D-036). */

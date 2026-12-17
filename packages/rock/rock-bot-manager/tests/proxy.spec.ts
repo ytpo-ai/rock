@@ -56,6 +56,24 @@ describe('buildLlmProxyChecklist', () => {
 
     expect(checklist.supportedProtocols).toBeUndefined()
   })
+
+  it('carries the bot default reasoning level when provided', () => {
+    const checklist = buildLlmProxyChecklist('agent-bot-C', 'B0004', 'm', {
+      baseUrl: 'http://127.0.0.1:4090',
+      apiKey: 'k',
+    }, 'chat-completions', undefined, { enabled: true, effort: 'high' })
+
+    expect(checklist.reasoning).toEqual({ enabled: true, effort: 'high' })
+  })
+
+  it('omits reasoning when not provided', () => {
+    const checklist = buildLlmProxyChecklist('agent-bot-C', 'B0004', 'm', {
+      baseUrl: 'http://127.0.0.1:4090',
+      apiKey: 'k',
+    }, 'chat-completions')
+
+    expect(checklist.reasoning).toBeUndefined()
+  })
 })
 
 describe('providerIdFor', () => {
