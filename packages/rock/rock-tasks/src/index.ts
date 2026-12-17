@@ -21,7 +21,7 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import type { AgentOptions } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { projectsFrom, taskFrom, tasksFrom } from './tasks.ts'
 import { presetForToolType } from '@ytpo-ai/rock-bot-manager'
@@ -297,6 +297,14 @@ export default class RockTasksController extends TypertRemoteService {
     return identity?.toolBindingOf(botId)
   }
 
+  /** Resolve the bot's default reasoning level from the identity service; `undefined` when unset. */
+  private resolveBotReasoning(botId: string): { enabled: boolean; effort?: string } | undefined {
+    const identity = this.ctx.get('seagullIdentity') as {
+      reasoningOf(id: string): { enabled: boolean; effort?: string } | undefined
+    } | undefined
+    return identity?.reasoningOf(botId)
+  }
+
   /**
    * Resolve the bot's bound upstream model id (the model the deploy flow wrote
    * into the relay provider), or the `seagull-relay` placeholder. This is the
@@ -415,7 +423,15 @@ export default class RockTasksController extends TypertRemoteService {
     void scope
 
     const sessionId = brandString<SessionId>(`${botId}-${randomUUID()}`)
-    const agentOptions: AgentOptions = { provider: 'seagull-cloud', model: this.resolveBotModel(botId), agentId: botId }
+    const reasoning = this.resolveBotReasoning(botId)
+    const agentOptions: AgentOptions = {
+      provider: 'seagull-cloud',
+      model: this.resolveBotModel(botId),
+      agentId: botId,
+      ...reasoning === undefined || reasoning.effort === undefined
+        ? {}
+        : { reasoningEffort: brandString<ReasoningEffortId>(reasoning.effort) },
+    }
     const workspace = this.ctx.get('rockWorkspace') as {
       rootPath(): string | null
       resolveProjectDir(projectId: string): string
