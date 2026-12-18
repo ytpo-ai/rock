@@ -34,8 +34,14 @@ export const DEFAULT_PROJECT_TOKEN_SKEW_MS = 5 * 60 * 1000
  * covering that real conversation prefix.
  */
 export const DEFAULT_PROJECT_TOKEN_SCAN_MESSAGES = 30
-/** Default number of requests a project bot may make before presenting a token when its identity skill is present. */
-export const DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS = 3
+/**
+ * Default number of requests a project bot may make before presenting a token
+ * when its identity skill is present. Generating a token takes several
+ * round-trips (record the session id, check/install `seagull-bot-token`, run it,
+ * place the marker in context, register it), so 3 was too tight; 7 covers the
+ * full first-run flow.
+ */
+export const DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS = 7
 
 /**
  * Default HMAC key used to sign a global bot's token when the executor has no

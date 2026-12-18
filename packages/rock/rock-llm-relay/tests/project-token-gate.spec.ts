@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS,
   DEFAULT_PROJECT_TOKEN_SKEW_MS,
   DEFAULT_PROJECT_TOKEN_TTL_MS,
   RockLlmRelay,
@@ -150,13 +151,13 @@ describe('RockLlmRelay project token gate', () => {
     const body = chat([{ role: 'user', content: IDENTITY_SKILL }])
     const headers = { 'x-rock-session-id': 'session-grace' }
 
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS; i += 1) {
       expect((await post(port, 'bot-project', body, headers)).status).toBe(200)
     }
     const rejected = await post(port, 'bot-project', body, headers)
     expect(rejected.status).toBe(401)
     expect((await rejected.json() as { error: { code: string } }).error.code).toBe('project_token_required')
-    expect(forward).toHaveBeenCalledTimes(3)
+    expect(forward).toHaveBeenCalledTimes(DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS)
   })
 
   it('accepts a token presented during grace, then serves the cached session without a token', async () => {

@@ -31,7 +31,7 @@ Rock ConnectorClient 的 LLM 内网转发端点（D-034）。外部工具（Code
 | `projectTokenTtlMs` | 86400000 | 项目 token 有效期（24h） |
 | `projectTokenSkewMs` | 300000 | 时间戳允许的时钟偏差（5min） |
 | `projectTokenScanMessages` | 30 | 扫描会话前多少条消息查找 token 标记（含前导 skill/系统上下文与 bot 工具调用轮次） |
-| `projectTokenGraceRequests` | 3 | 有身份 skill 的项目 bot 未出示 token 时允许的请求次数 |
+| `projectTokenGraceRequests` | 7 | 有身份 skill 的项目 bot 未出示 token 时允许的请求次数 |
 
 ## 鉴权
 
