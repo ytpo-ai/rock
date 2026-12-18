@@ -7,10 +7,11 @@
  *
  * @module @ytpo-ai/rock-workspace/service
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
-import { homedir } from 'node:os'
+import { arch, homedir, platform } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { ProjectDirOverrides, WorkspaceProject, WorkspaceState } from './types.ts'
 
 /** Directory name of the per-task archive tree (`.seagull/tasks`), after REQ-0239 migration. */
@@ -25,6 +26,9 @@ const ROCK_DATA_DIR = '.rock'
 /** File name of the pre-onboarding workspace pointer kept in place during data migration. */
 const LEGACY_WORKSPACE_FILE = 'workspace.json'
 
+/** Base directory of the precompiled `seagull-bot-token/bin/` assets (repo group `packages/rock/exec_tools`). */
+export const DEFAULT_EXEC_TOOLS_DIR = fileURLToPath(new URL('../../exec_tools/', import.meta.url))
+
 /** Constructor options owned by the plugin's `apply`. */
 export interface WorkspaceServiceOptions {
   /** Local JSON file persisting the workspace pointer (in the Harness home). */
@@ -33,6 +37,10 @@ export interface WorkspaceServiceOptions {
   defaultRoot: string
   /** Pre-onboarding runtime-data directory migrated from; defaults to the repo-relative `../.rock`. */
   legacyDataDir?: string
+  /** Base directory containing the precompiled `seagull-bot-token/bin/` assets. */
+  execToolsDir?: string
+  /** Target install directory for the token binary; defaults to the executor-visible cache dir. */
+  execToolsBinDir?: string
 }
 
 /** Durable workspace state plus the archive path and project-mirror helpers. */
@@ -41,10 +49,14 @@ export class WorkspaceService {
   private projects: WorkspaceProject[]
   private dirs: Map<string, string>
   private readonly legacyDataDir: string
+  private readonly execToolsDir: string
+  private readonly execToolsBinDir: string
   private readonly readyListeners: Array<() => void> = []
 
   constructor(private readonly options: WorkspaceServiceOptions) {
     this.legacyDataDir = options.legacyDataDir ?? resolve(LEGACY_DATA_DIR)
+    this.execToolsDir = options.execToolsDir ?? DEFAULT_EXEC_TOOLS_DIR
+    this.execToolsBinDir = options.execToolsBinDir ?? defaultExecToolsBinDir()
     this.state = readState(options.workspacePath)
     if (this.state === null) {
       // Migrate the legacy repo-relative pointer (pre-anchor) into the home pointer.
@@ -58,6 +70,7 @@ export class WorkspaceService {
     this.projects = this.state === null ? [] : readProjects(this.rockDataDir())
     this.dirs = this.state === null ? new Map() : new Map(Object.entries(readProjectDirs(this.rockDataDir())))
     this.migrateLegacyTasks()
+    if (this.state !== null) this.provisionExecTools()
   }
 
   /** The persisted workspace state, or null when not yet initialized. */
@@ -121,6 +134,7 @@ export class WorkspaceService {
     mkdirSync(join(absolute, TASKS_DIR), { recursive: true })
     mkdirSync(join(absolute, 'projects'), { recursive: true })
     this.migrateLegacyData()
+    this.provisionExecTools()
     this.notifyReady()
     return next
   }
@@ -236,6 +250,28 @@ export class WorkspaceService {
   }
 
   /**
+   * Copy the precompiled `seagull-bot-token` binary for the local platform/arch
+   * into the executor-visible cache directory. Missing assets (unsupported
+   * platform, or a source tree without the bundled tools) are a no-op; the
+   * identity skill's `seagull-bot-token-install` step stays the fallback.
+   */
+  private provisionExecTools(): void {
+    const asset = botTokenAssetName(platform(), arch())
+    if (asset === null) return
+    const source = join(this.execToolsDir, 'seagull-bot-token', 'bin', asset)
+    if (!existsSync(source)) return
+    const target = join(this.execToolsBinDir, botTokenFileName(platform()))
+    try {
+      mkdirSync(this.execToolsBinDir, { recursive: true })
+      copyFileSync(source, target)
+      if (platform() !== 'win32') chmodSync(target, 0o755)
+    } catch (error) {
+      // A failed copy must not break onboarding; the install skill remains the fallback.
+      console.warn(`rock-workspace: failed to provision ${botTokenFileName(platform())}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  /**
    * Move pre-onboarding runtime-data files from the legacy directory into
    * `<root>/.rock`. The legacy directory only hosts data before the workspace
    * pointer exists; once initialized, the files belong under the workspace root.
@@ -323,6 +359,29 @@ function expandHome(p: string): string {
   if (p === '~') return homedir()
   if (p.startsWith('~/') || p.startsWith('~\\')) return join(homedir(), p.slice(2))
   return p
+}
+
+/** The executor-visible install directory for the token binary (`~/.cache/seagull/bin`, Windows `%LOCALAPPDATA%\seagull\bin`). */
+export function defaultExecToolsBinDir(): string {
+  if (platform() === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
+    return join(localAppData, 'seagull', 'bin')
+  }
+  return join(homedir(), '.cache', 'seagull', 'bin')
+}
+
+/** The precompiled asset filename for a platform/arch pair, or null when no asset ships for it. */
+export function botTokenAssetName(platformName: NodeJS.Platform, archName: string): string | null {
+  const os = platformName === 'linux' ? 'linux' : platformName === 'darwin' ? 'darwin' : platformName === 'win32' ? 'windows' : null
+  if (os === null) return null
+  const mappedArch = archName === 'x64' ? 'amd64' : archName === 'arm64' ? 'arm64' : null
+  if (mappedArch === null) return null
+  return `seagull-bot-token-${os}-${mappedArch}${os === 'windows' ? '.exe' : ''}`
+}
+
+/** The installed binary file name for the local platform (`seagull-bot-token`, Windows `seagull-bot-token.exe`). */
+export function botTokenFileName(platformName: NodeJS.Platform): string {
+  return platformName === 'win32' ? 'seagull-bot-token.exe' : 'seagull-bot-token'
 }
 
 /** Migrate a directory's legacy `tasks/` and `.tasks/` archive files into `.seagull/tasks/` (idempotent). */
