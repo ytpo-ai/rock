@@ -101,6 +101,8 @@ export interface ProjectTokenClaim {
   projectId: string
   /** Bot number (工号) the token was issued for. */
   botNo: string
+  /** Agent session id bound into the token; empty when the token omitted `--session-id`. */
+  sessionId: string
   /** Issue timestamp in epoch milliseconds. */
   ts: number
   /** Lowercase hex HMAC-SHA256 signature. */
@@ -118,6 +120,8 @@ export interface SessionBinding {
   validated: boolean
   /** Project the accepted token was issued for. */
   projectId?: string
+  /** Agent session id bound by the accepted token (empty when the token omitted `--session-id`). */
+  sessionId?: string
   /** Grace requests consumed while the project bot has not presented a token yet. */
   pendingRequests: number
 }
@@ -136,7 +140,19 @@ export interface DerivedSession {
 
 /** One registered `botSessionAuth` token → session mapping (the token is the map key). */
 export interface SessionAuthEntry {
-  /** The rock/tool session id that presented the token. */
+  /** The agent session id bound into the token (empty when the token omitted `--session-id`). */
+  sessionId: string
+  /** Bot number (工号) the token was issued for. */
+  botNo: string
+  /** Project the token was issued for; empty for a global bot. */
+  projectId: string
+  /** Epoch-millisecond registration timestamp. */
+  createTs: number
+}
+
+/** One session-info entry keyed by the relay's `rock-session-id` (LLM path lookup). */
+export interface SessionInfoEntry {
+  /** The agent session id bound into the token (empty when the token omitted `--session-id`). */
   sessionId: string
   /** Bot number (工号) the token was issued for. */
   botNo: string

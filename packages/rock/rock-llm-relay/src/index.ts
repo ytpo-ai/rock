@@ -196,6 +196,7 @@ export function apply(ctx: Context, config: Config): void {
       return {
         sessionsPath: join(dir, 'relay-sessions.json'),
         authPath: join(dir, 'relay-session-auth.json'),
+        infoPath: join(dir, 'relay-session-info.json'),
       }
     }),
     onPersistError: (error) => {

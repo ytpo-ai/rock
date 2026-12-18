@@ -3,11 +3,21 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_SESSION_AUTH_TTL_MS, RelayStore } from '../src/store.ts'
-import type { SessionAuthEntry } from '../src/types.ts'
+import type { SessionAuthEntry, SessionInfoEntry } from '../src/types.ts'
 
 function entry(overrides: Partial<SessionAuthEntry> = {}): SessionAuthEntry {
   return {
-    sessionId: 'rock-1',
+    sessionId: 'session-agent-1',
+    botNo: 'B0005',
+    projectId: 'proj-a',
+    createTs: Date.now(),
+    ...overrides,
+  }
+}
+
+function infoEntry(overrides: Partial<SessionInfoEntry> = {}): SessionInfoEntry {
+  return {
+    sessionId: 'session-agent-1',
     botNo: 'B0005',
     projectId: 'proj-a',
     createTs: Date.now(),
@@ -25,6 +35,7 @@ describe('RelayStore', () => {
     const paths = () => ({
       sessionsPath: join(dir, 'relay-sessions.json'),
       authPath: join(dir, 'relay-session-auth.json'),
+      infoPath: join(dir, 'relay-session-info.json'),
     })
     return { store: new RelayStore(paths), dir }
   }
@@ -34,34 +45,46 @@ describe('RelayStore', () => {
     dirs.length = 0
   })
 
-  it('persists and reloads derived sessions and registered tokens', async () => {
+  it('persists and reloads derived sessions, registered tokens, and session info', async () => {
     const { store, dir } = await makeStore()
     store.derivedSessions.set('fp-1', [{ sessionId: 'rock-relay-1', maxMessageCount: 2, createdAt: Date.now() }])
     store.registerSessionAuth('token-1', entry())
+    store.registerSessionInfo('rock-1', infoEntry())
     await store.persist()
 
     const reloaded = new RelayStore(() => ({
       sessionsPath: join(dir, 'relay-sessions.json'),
       authPath: join(dir, 'relay-session-auth.json'),
+      infoPath: join(dir, 'relay-session-info.json'),
     }))
     await reloaded.load()
     expect(reloaded.derivedSessions.get('fp-1')).toHaveLength(1)
-    expect(reloaded.lookupSessionAuth('token-1')?.sessionId).toBe('rock-1')
+    expect(reloaded.lookupSessionAuth('token-1')?.sessionId).toBe('session-agent-1')
+    expect(reloaded.lookupSessionInfo('rock-1')).toMatchObject({
+      sessionId: 'session-agent-1',
+      projectId: 'proj-a',
+      isProjectAuthValidated: true,
+    })
   })
 
-  it('drops expired tokens on load', async () => {
+  it('drops expired tokens and info entries on load', async () => {
     const { store, dir } = await makeStore()
     store.registerSessionAuth('expired', entry({ createTs: Date.now() - DEFAULT_SESSION_AUTH_TTL_MS - 1000 }))
     store.registerSessionAuth('fresh', entry())
+    store.registerSessionInfo('expired-info', infoEntry({ createTs: Date.now() - DEFAULT_SESSION_AUTH_TTL_MS - 1000 }))
+    store.registerSessionInfo('fresh-info', infoEntry())
     await store.persist()
 
     const reloaded = new RelayStore(() => ({
       sessionsPath: join(dir, 'relay-sessions.json'),
       authPath: join(dir, 'relay-session-auth.json'),
+      infoPath: join(dir, 'relay-session-info.json'),
     }))
     await reloaded.load()
     expect(reloaded.lookupSessionAuth('expired')).toBeUndefined()
     expect(reloaded.lookupSessionAuth('fresh')).toBeDefined()
+    expect(reloaded.lookupSessionInfo('expired-info')).toBeUndefined()
+    expect(reloaded.lookupSessionInfo('fresh-info')).toBeDefined()
   })
 
   it('drops a token once past its TTL on lookup', () => {
@@ -71,10 +94,24 @@ describe('RelayStore', () => {
     expect(store.lookupSessionAuth('token-ttl', 1000 + DEFAULT_SESSION_AUTH_TTL_MS + 1)).toBeUndefined()
   })
 
+  it('drops a session-info entry once past its TTL on lookup', () => {
+    const store = new RelayStore()
+    store.registerSessionInfo('rock-ttl', infoEntry({ createTs: 1000 }))
+    expect(store.lookupSessionInfo('rock-ttl', 1000)).toBeDefined()
+    expect(store.lookupSessionInfo('rock-ttl', 1000 + DEFAULT_SESSION_AUTH_TTL_MS + 1)).toBeUndefined()
+  })
+
   it('evicts the oldest token past the entry cap', () => {
     const store = new RelayStore()
     for (let i = 0; i < 2001; i += 1) store.registerSessionAuth(`token-${i}`, entry())
     expect(store.lookupSessionAuth('token-0')).toBeUndefined()
     expect(store.lookupSessionAuth('token-2000')).toBeDefined()
+  })
+
+  it('evicts the oldest session-info entry past the entry cap', () => {
+    const store = new RelayStore()
+    for (let i = 0; i < 2001; i += 1) store.registerSessionInfo(`rock-${i}`, infoEntry())
+    expect(store.lookupSessionInfo('rock-0')).toBeUndefined()
+    expect(store.lookupSessionInfo('rock-2000')).toBeDefined()
   })
 })

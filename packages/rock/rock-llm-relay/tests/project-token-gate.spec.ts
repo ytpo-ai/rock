@@ -6,6 +6,7 @@ import {
   RockLlmRelay,
   extractProjectTokenClaims,
 } from '../src/relay.ts'
+import { RelayStore } from '../src/store.ts'
 import type { ProjectAuth, ProjectBotScope } from '../src/types.ts'
 
 const PROJECT = 'proj-a'
@@ -38,9 +39,10 @@ function marker(
   botNo: string = BOT_NO,
   key: string = PROJECT_KEY,
   ts: number = Date.now(),
+  sessionId: string = '',
 ): string {
-  const sig = createHmac('sha256', key).update(`${projectId}|${botNo}|${ts}`).digest('hex')
-  return `[SEAGULL-BOT-AUTH v1 project=${projectId} bot=${botNo} ts=${ts} sig=${sig}]`
+  const sig = createHmac('sha256', key).update(`${projectId}|${botNo}|${sessionId}|${ts}`).digest('hex')
+  return `[SEAGULL-BOT-AUTH v1 project=${projectId} bot=${botNo} agentSessionId=${sessionId} ts=${ts} sig=${sig}]`
 }
 
 function sseResponse(): Response {
@@ -64,6 +66,7 @@ describe('RockLlmRelay project token gate', () => {
   function makeRelay(overrides: Partial<ConstructorParameters<typeof RockLlmRelay>[0]> = {}) {
     const forward = vi.fn().mockResolvedValue(sseResponse())
     const onForward = vi.fn()
+    const store = new RelayStore()
     const server = new RockLlmRelay({
       host: '127.0.0.1',
       port: 0,
@@ -75,10 +78,11 @@ describe('RockLlmRelay project token gate', () => {
       resolveProjectAuth: id => AUTH[id],
       forward,
       onForward,
+      store,
       ...overrides,
     })
     servers.push(server)
-    return { server, forward, onForward }
+    return { server, forward, onForward, store }
   }
 
   function post(
@@ -107,10 +111,17 @@ describe('RockLlmRelay project token gate', () => {
     const second = marker('proj-b', 'B0006', 'sk-proj-other-key', 1700000001000)
     const claims = extractProjectTokenClaims([`before ${first} after`, second])
     expect(claims).toHaveLength(2)
-    expect(claims[0]).toMatchObject({ projectId: PROJECT, botNo: BOT_NO, ts: 1700000000000 })
+    expect(claims[0]).toMatchObject({ projectId: PROJECT, botNo: BOT_NO, sessionId: '', ts: 1700000000000 })
     expect(claims[0]!.sig).toMatch(/^[0-9a-f]{64}$/)
-    expect(claims[1]).toMatchObject({ projectId: 'proj-b', botNo: 'B0006', ts: 1700000001000 })
+    expect(claims[1]).toMatchObject({ projectId: 'proj-b', botNo: 'B0006', sessionId: '', ts: 1700000001000 })
     expect(claims[1]!.sig).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('extracts the agentSessionId from the marker', () => {
+    const token = marker(PROJECT, BOT_NO, PROJECT_KEY, 1700000000000, 'session-agent-1')
+    const claims = extractProjectTokenClaims([token])
+    expect(claims).toHaveLength(1)
+    expect(claims[0]!.sessionId).toBe('session-agent-1')
   })
 
   it('immediately rejects a project bot with no token and no identity skill', async () => {
@@ -157,7 +168,7 @@ describe('RockLlmRelay project token gate', () => {
     const upgraded = await post(
       port,
       'bot-project',
-      chat([{ role: 'user', content: `${IDENTITY_SKILL}\n\n${marker()}` }]),
+      chat([{ role: 'user', content: `${IDENTITY_SKILL}\n\n${marker(PROJECT, BOT_NO, PROJECT_KEY, Date.now(), 'session-agent-1')}` }]),
       headers,
     )
     expect(upgraded.status).toBe(200)
@@ -169,10 +180,12 @@ describe('RockLlmRelay project token gate', () => {
     expect(headersOfCall(0).get('x-seagull-project-id')).toBeNull()
     expect(headersOfCall(1).get('x-seagull-project-id')).toBe(PROJECT)
     expect(headersOfCall(2).get('x-seagull-project-id')).toBe(PROJECT)
+    expect(headersOfCall(1).get('x-session-id')).toBe('session-agent-1')
+    expect(headersOfCall(2).get('x-session-id')).toBe('session-agent-1')
   })
 
   it('declares the verified project and caches a valid token immediately', async () => {
-    const { server, forward } = makeRelay()
+    const { server, forward, store } = makeRelay()
     const port = await server.start()
     const headers = { 'x-rock-session-id': 'session-valid-token' }
 
@@ -183,6 +196,73 @@ describe('RockLlmRelay project token gate', () => {
     expect(second.status).toBe(200)
     expect(forward).toHaveBeenCalledTimes(2)
     expect(((forward.mock.calls[1]![1] as RequestInit).headers as Headers).get('x-seagull-project-id')).toBe(PROJECT)
+    expect(store.lookupSessionInfo('session-valid-token')).toMatchObject({
+      sessionId: '',
+      projectId: PROJECT,
+      isProjectAuthValidated: true,
+    })
+  })
+
+  it('writes a session-info entry and serves later requests without rescanning the marker', async () => {
+    const { server, forward, store } = makeRelay()
+    const port = await server.start()
+    const token = marker(PROJECT, BOT_NO, PROJECT_KEY, Date.now(), 'session-agent-1')
+    const headers = { 'x-rock-session-id': 'rock-session-1' }
+
+    const first = await post(port, 'bot-project', chat([{ role: 'user', content: token }]), headers)
+    expect(first.status).toBe(200)
+    expect(store.lookupSessionInfo('rock-session-1')).toMatchObject({
+      sessionId: 'session-agent-1',
+      projectId: PROJECT,
+      isProjectAuthValidated: true,
+    })
+
+    const second = await post(port, 'bot-project', chat([{ role: 'user', content: 'no marker now' }]), headers)
+    expect(second.status).toBe(200)
+    const forwarded = (forward.mock.calls[1]![1] as RequestInit).headers as Headers
+    expect(forwarded.get('x-seagull-project-id')).toBe(PROJECT)
+    expect(forwarded.get('x-session-id')).toBe('session-agent-1')
+  })
+
+  it('serves a request from a session-info entry without a marker', async () => {
+    const { server, forward, store } = makeRelay()
+    const port = await server.start()
+    store.registerSessionInfo('rock-session-pre', {
+      sessionId: 'session-agent-pre',
+      botNo: BOT_NO,
+      projectId: PROJECT,
+      createTs: Date.now(),
+      isProjectAuthValidated: true,
+    })
+
+    const response = await post(
+      port,
+      'bot-project',
+      chat([{ role: 'user', content: 'no marker at all' }]),
+      { 'x-rock-session-id': 'rock-session-pre' },
+    )
+
+    expect(response.status).toBe(200)
+    const forwarded = (forward.mock.calls[0]![1] as RequestInit).headers as Headers
+    expect(forwarded.get('x-seagull-project-id')).toBe(PROJECT)
+    expect(forwarded.get('x-session-id')).toBe('session-agent-pre')
+  })
+
+  it('overwrites the inbound x-session-id with the bound agent session id', async () => {
+    const { server, forward } = makeRelay()
+    const port = await server.start()
+    const token = marker(PROJECT, BOT_NO, PROJECT_KEY, Date.now(), 'session-agent-1')
+
+    const response = await post(
+      port,
+      'bot-project',
+      chat([{ role: 'user', content: token }]),
+      { 'x-rock-session-id': 'rock-session-1', 'x-session-id': 'tool-session-attacker' },
+    )
+
+    expect(response.status).toBe(200)
+    const forwarded = (forward.mock.calls[0]![1] as RequestInit).headers as Headers
+    expect(forwarded.get('x-session-id')).toBe('session-agent-1')
   })
 
   it('rejects invalid signatures, mismatched bots, expired tokens, and missing keys', async () => {
