@@ -183,6 +183,7 @@
         port: 4090
         cloudBaseUrl: !!js "process.env.SEAGULL_GATEWAY_URL || 'http://127.0.0.1:3100'"
         connectorClientId: f80ad5b86b76800334741870
+        projectTokenScanMessages: 30
         projectTokenGraceRequests: 7
 
     # ── rock-onboarding: first-run connector-key entry (REQ-013) ──
