@@ -11,8 +11,6 @@ Owns the local employee workspace root used as the working directory for all Roc
 
 The runtime data directory `<root>/.rock` only exists after initialization: `rockDataDir()` throws before the workspace is set, so Rock plugins that persist runtime data must gate on `onReady()` and resolve their files once the workspace is ready. On initialization (and on load), any pre-onboarding runtime-data files left in the legacy repo-relative `../.rock` directory are moved into `<root>/.rock` (idempotent; the legacy `workspace.json` pointer is left in place).
 
-On initialization (and on load of an already-initialized workspace), the service also provisions the bundled `seagull-bot-token` binary: it picks the precompiled asset for the local platform/arch from `exec_tools/seagull-bot-token/bin/` and copies it to the executor-visible cache directory (`~/.cache/seagull/bin/seagull-bot-token`, Windows `%LOCALAPPDATA%\seagull\bin\seagull-bot-token.exe`), overwriting any previous copy so a cleared cache self-heals. A missing asset (unsupported platform, or a source tree without the bundled tools) is a no-op; the identity skill's `seagull-bot-token-install` step stays the fallback.
-
 ## Use this package
 
 Mount it and read the service through `ctx.rockWorkspace` (or `ctx.get('rockWorkspace')`). Call `ensureInitialized()` during onboarding, `resolveTaskPath(taskId, projectId)` to locate a task's archive file, and `syncProjects(projects)` to mirror the cloud project list. Set a project's working directory with `setProjectDir(projectId, dir | null)`; `projectDir(projectId)` and `defaultProjectDir(projectId)` return the effective and default directories.
@@ -31,7 +29,6 @@ Runtime-data consumers should check `isInitialized()` and register start-up work
 |---|---|---|
 | `workspacePath` | `.rock/workspace.json` | Local JSON file persisting the workspace state; `projects.json` is written beside it. |
 | `defaultRoot` | `~/Documents/SeagullWorkspace` | Workspace root used on first run when no state exists. |
-| `execToolsDir` | `packages/rock/exec_tools` | Base directory containing the precompiled `seagull-bot-token/bin/` assets. |
 
 ## Model Experience
 
@@ -42,4 +39,3 @@ Invisible to models: the service registers no tools, injects no prompts, and wri
 - Project directory removal is not performed by `syncProjects`; removed projects leave their directories and history in place.
 - The workspace root is auto-initialized to the default on first use; a settings UI to re-point it is not yet shipped.
 - `onReady()` listeners run once on the first initialization; re-pointing the workspace root later does not re-run them, so a re-point needs a restart for the runtime-data consumers to pick up the new root.
-- The `exec_tools` assets are committed at the repository group level (`packages/rock/exec_tools`), so the default `execToolsDir` resolves in a monorepo checkout; a published npm install must override `execToolsDir` to wherever the assets are shipped.

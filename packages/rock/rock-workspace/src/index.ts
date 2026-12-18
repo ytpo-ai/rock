@@ -16,7 +16,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
-import { DEFAULT_EXEC_TOOLS_DIR, WorkspaceService } from './service.ts'
+import { WorkspaceService } from './service.ts'
 
 export type * from './types.ts'
 
@@ -33,14 +33,11 @@ export interface Config {
   workspacePath?: string
   /** Default workspace root used on first run (may contain a leading `~`). */
   defaultRoot?: string
-  /** Base directory containing the precompiled `seagull-bot-token/bin/` assets. */
-  execToolsDir?: string
 }
 
 export const Config: z<Config> = z.object({
   workspacePath: z.string().min(1).default(DEFAULT_WORKSPACE_PATH),
   defaultRoot: z.string().min(1).default(DEFAULT_ROOT),
-  execToolsDir: z.string().min(1).default(DEFAULT_EXEC_TOOLS_DIR),
 })
 
 /** Mount the workspace service on the context. */
@@ -48,7 +45,6 @@ export function apply(ctx: Context, config: Config): void {
   const service = new WorkspaceService({
     workspacePath: config.workspacePath ?? DEFAULT_WORKSPACE_PATH,
     defaultRoot: config.defaultRoot ?? DEFAULT_ROOT,
-    execToolsDir: config.execToolsDir ?? DEFAULT_EXEC_TOOLS_DIR,
   })
   ctx.provide('rockWorkspace', service)
 }
