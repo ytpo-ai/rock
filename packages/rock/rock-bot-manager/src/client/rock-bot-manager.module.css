@@ -201,8 +201,10 @@
   white-space: nowrap;
 }
 
-.cardNameButton:hover {
-  color: var(--dsw-alias-state-business-primary);
+@media (hover: hover) {
+  .cardNameButton:hover {
+    color: var(--dsw-alias-state-business-primary);
+  }
 }
 
 /* Metric chips row (model / execution tool). */

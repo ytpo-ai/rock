@@ -140,8 +140,10 @@
   line-height: inherit;
 }
 
-.cardTitle:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .cardTitle:hover {
+    text-decoration: underline;
+  }
 }
 
 .cardMeta {
@@ -495,8 +497,10 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.columnHeaderButton:hover {
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .columnHeaderButton:hover {
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 /* ── List view ── */
@@ -723,8 +727,10 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.titleButton:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .titleButton:hover {
+    text-decoration: underline;
+  }
 }
 
 .titleButton:focus-visible {
@@ -943,7 +949,7 @@
   height: 16px;
   overflow: hidden;
   border-radius: 3px;
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--dsw-alias-bg-skeleton);
 }
 
 .rankBar {
@@ -952,7 +958,7 @@
 }
 
 .rankBarTask {
-  background: rgb(199 2 139 / 85%);
+  background: var(--dsw-alias-state-business-primary);
 }
 
 .rankBarToken {
