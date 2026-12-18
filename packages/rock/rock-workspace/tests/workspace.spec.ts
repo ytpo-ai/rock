@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { WorkspaceService } from '../src/service.ts'
+import { botTokenAssetName, botTokenFileName, defaultExecToolsBinDir, WorkspaceService } from '../src/service.ts'
 
 /** Build a service backed by a fresh temp directory. */
 async function makeService() {
@@ -12,6 +12,8 @@ async function makeService() {
     workspacePath: join(dir, '.rock', 'workspace.json'),
     defaultRoot: join(dir, 'default-root'),
     legacyDataDir: join(dir, 'legacy-rock'),
+    execToolsDir: join(dir, 'exec_tools'),
+    execToolsBinDir: join(dir, 'cache', 'bin'),
   })
   return { dir, service }
 }
@@ -40,6 +42,8 @@ describe('WorkspaceService', () => {
         workspacePath: join(dir, '.rock', 'workspace.json'),
         defaultRoot: join(dir, 'default-root'),
         legacyDataDir: join(dir, 'legacy-rock'),
+        execToolsDir: join(dir, 'exec_tools'),
+        execToolsBinDir: join(dir, 'cache', 'bin'),
       })
       expect(revived.rootPath()).toBe(resolve(join(dir, 'my-root')))
     } finally {
@@ -81,6 +85,8 @@ describe('WorkspaceService', () => {
         workspacePath: join(dir, '.rock', 'workspace.json'),
         defaultRoot: join(dir, 'default-root'),
         legacyDataDir: join(dir, 'legacy-rock'),
+        execToolsDir: join(dir, 'exec_tools'),
+        execToolsBinDir: join(dir, 'cache', 'bin'),
       })
 
       expect(existsSync(join(root, '.seagull', 'tasks', 'global.jsonl'))).toBe(true)
@@ -136,6 +142,8 @@ describe('WorkspaceService', () => {
         workspacePath: join(dir, '.rock', 'workspace.json'),
         defaultRoot: join(dir, 'default-root'),
         legacyDataDir: legacy,
+        execToolsDir: join(dir, 'exec_tools'),
+        execToolsBinDir: join(dir, 'cache', 'bin'),
       })
 
       expect(existsSync(join(root, '.rock', 'llm-adapter-logs.jsonl'))).toBe(true)
@@ -239,6 +247,8 @@ describe('WorkspaceService', () => {
         workspacePath: join(dir, '.rock', 'workspace.json'),
         defaultRoot: '~/Documents/SeagullWorkspace',
         legacyDataDir: join(dir, 'legacy-rock'),
+        execToolsDir: join(dir, 'exec_tools'),
+        execToolsBinDir: join(dir, 'cache', 'bin'),
       })
       expect(service.defaultRoot()).toBe(resolve(join(homedir(), 'Documents', 'SeagullWorkspace')))
       expect(service.getState()).toBeNull()
@@ -295,12 +305,78 @@ describe('WorkspaceService', () => {
         workspacePath: join(dir, '.rock', 'workspace.json'),
         defaultRoot: join(dir, 'default-root'),
         legacyDataDir: join(dir, 'legacy-rock'),
+        execToolsDir: join(dir, 'exec_tools'),
+        execToolsBinDir: join(dir, 'cache', 'bin'),
       })
       expect(revived.projectDirOverride('proj-a')).toBe(resolve(join(dir, 'custom-a')))
 
       // Re-syncing the cloud list must not clear the override.
       revived.syncProjects([{ id: 'proj-a', name: 'Project A', slug: 'project-a' }])
       expect(revived.projectDirOverride('proj-a')).toBe(resolve(join(dir, 'custom-a')))
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('maps the local platform/arch to the precompiled token asset', () => {
+    expect(botTokenAssetName('linux', 'x64')).toBe('seagull-bot-token-linux-amd64')
+    expect(botTokenAssetName('darwin', 'arm64')).toBe('seagull-bot-token-darwin-arm64')
+    expect(botTokenAssetName('win32', 'x64')).toBe('seagull-bot-token-windows-amd64.exe')
+    expect(botTokenAssetName('linux', 'ia32')).toBeNull()
+    expect(botTokenAssetName('freebsd', 'x64')).toBeNull()
+  })
+
+  it('names the installed binary per platform and derives the default cache dir', () => {
+    expect(botTokenFileName('darwin')).toBe('seagull-bot-token')
+    expect(botTokenFileName('win32')).toBe('seagull-bot-token.exe')
+    expect(defaultExecToolsBinDir()).toBe(join(homedir(), '.cache', 'seagull', 'bin'))
+  })
+
+  it('provisions the matching token binary into the install dir on initialize', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'rock-workspace-'))
+    try {
+      const asset = botTokenAssetName(process.platform, process.arch)
+      if (asset === null) return
+      const execToolsDir = join(dir, 'exec_tools')
+      const binDir = join(execToolsDir, 'seagull-bot-token', 'bin')
+      mkdirSync(binDir, { recursive: true })
+      writeFileSync(join(binDir, asset), '#!/bin/sh\necho token\n', 'utf8')
+      const installDir = join(dir, 'cache', 'bin')
+
+      const service = new WorkspaceService({
+        workspacePath: join(dir, '.rock', 'workspace.json'),
+        defaultRoot: join(dir, 'default-root'),
+        legacyDataDir: join(dir, 'legacy-rock'),
+        execToolsDir,
+        execToolsBinDir: installDir,
+      })
+      service.initialize(join(dir, 'root'))
+
+      const target = join(installDir, botTokenFileName(process.platform))
+      expect(existsSync(target)).toBe(true)
+      expect(readFileSync(target, 'utf8')).toContain('token')
+      if (process.platform !== 'win32') {
+        expect(statSync(target).mode & 0o777).toBe(0o755)
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('skips provisioning when no asset ships for the platform', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'rock-workspace-'))
+    try {
+      const installDir = join(dir, 'cache', 'bin')
+      const service = new WorkspaceService({
+        workspacePath: join(dir, '.rock', 'workspace.json'),
+        defaultRoot: join(dir, 'default-root'),
+        legacyDataDir: join(dir, 'legacy-rock'),
+        execToolsDir: join(dir, 'empty-exec-tools'),
+        execToolsBinDir: installDir,
+      })
+      service.initialize(join(dir, 'root'))
+
+      expect(existsSync(join(installDir, botTokenFileName(process.platform)))).toBe(false)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
