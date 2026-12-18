@@ -38,6 +38,7 @@ function makeRemote(options: {
   bound?: boolean
   bot?: Partial<BotRow>
   deployment?: Partial<BotDeploymentRow>
+  deployState?: { running: boolean; total: number; done: number; current?: string; sessionId?: string }
 }) {
   let bound = options.bound === true
   const unbound: BotRow = {
@@ -79,7 +80,10 @@ function makeRemote(options: {
     })),
     getLlmProxy: vi.fn(() => Promise.resolve({ ok: true as const, value: null })),
     listDeployableBots: vi.fn(() => Promise.resolve({ ok: true as const, value: [row()] })),
-    deploymentState: vi.fn(() => Promise.resolve({ ok: true as const, value: { running: false, total: 0, done: 0 } })),
+    deploymentState: vi.fn(() => Promise.resolve({
+      ok: true as const,
+      value: options.deployState ?? { running: false, total: 0, done: 0 },
+    })),
     deployBot: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
     deployAll: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
   }
@@ -170,5 +174,33 @@ describe('RockBotManagerSection deploy defaults', () => {
     await waitFor(() => {
       expect(remote.deployBot).toHaveBeenCalledWith('bot-C', 'chat-completions', true)
     })
+  })
+})
+
+describe('RockBotManagerSection deploy progress', () => {
+  it('shows a view-session link while a deployment is running', async () => {
+    const openSession = vi.fn()
+    const remote = makeRemote({
+      deployable: true,
+      bound: true,
+      deployState: { running: true, total: 1, done: 0, current: 'bot-C', sessionId: 'bot-deploy-s1' },
+    })
+    render(<RockBotManagerSection t={t} remote={remote} openSession={openSession} {...standardProps} />)
+
+    const viewSession = await screen.findByRole('button', { name: 'progress.viewSession' })
+    fireEvent.click(viewSession)
+    expect(openSession).toHaveBeenCalledWith('bot-deploy-s1')
+  })
+
+  it('omits the view-session link before the deploy session starts', async () => {
+    const remote = makeRemote({
+      deployable: true,
+      bound: true,
+      deployState: { running: true, total: 1, done: 0, current: 'bot-C' },
+    })
+    render(<RockBotManagerSection t={t} remote={remote} openSession={() => {}} {...standardProps} />)
+
+    await screen.findByRole('progressbar')
+    expect(screen.queryByRole('button', { name: 'progress.viewSession' })).toBeNull()
   })
 })

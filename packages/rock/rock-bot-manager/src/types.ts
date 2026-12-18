@@ -283,6 +283,8 @@ export interface BotDeployState {
   current?: string | undefined
   /** Last settled bot id + status, for a short progress line. */
   last?: { id: string; status: DeploymentStatus } | undefined
+  /** The DSH session id of the in-flight deploy assistant, once its session has started. */
+  sessionId?: string | undefined
 }
 
 declare module '@deepseek-ai/dsh-typert-protocol' {

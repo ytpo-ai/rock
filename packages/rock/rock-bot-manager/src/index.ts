@@ -428,7 +428,7 @@ export default class RockBotController extends TypertRemoteService {
     })
   }
 
-  /** Current deployment batch state (running / total / done / current / last). */
+  /** Current deployment batch state (running / total / done / current / last / sessionId). */
   @Remote
   deploymentState(): BotDeployState {
     return this.deployState
@@ -624,6 +624,7 @@ export default class RockBotController extends TypertRemoteService {
         setup: async (agentCtx) => { await agentPresets.mount(agentCtx, preset.id) },
       })
       this.deploySessionId = sessionId
+      this.deployState = { ...this.deployState, sessionId: String(sessionId) }
       if (workspace !== undefined) {
         await workspace.attachSession(sessionId).catch((error: unknown) => {
           this.ctx.logger.warn(`rock-bot-manager: attach deploy session failed: ${messageOf(error)}`)
@@ -723,6 +724,7 @@ export default class RockBotController extends TypertRemoteService {
       ...this.deployState,
       done: this.deployState.done + 1,
       last: { id, status },
+      sessionId: undefined,
     }
     if (this.deployQueue.length > 0) {
       void this.runDeployQueue()

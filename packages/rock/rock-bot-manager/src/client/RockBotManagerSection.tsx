@@ -626,7 +626,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
         <DebugResultRow result={debug.result} sessionId={debug.sessionId} t={t} openSession={openSession} />
       )}
       {deployState?.running === true && (
-        <DeployProgress state={deployState} nameOf={deploymentNameOf} t={t} />
+        <DeployProgress state={deployState} nameOf={deploymentNameOf} t={t} openSession={openSession} />
       )}
 
       {loading ? (
@@ -748,6 +748,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
                       <Menu
                         open={cardMenu === bot.id}
                         align="end"
+                        portal
                         anchor={(
                           <Button
                             size="sm"
@@ -938,7 +939,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
           <div className={css.deployDialogBody}>
             <p className={css.confirmWarning}>{t('deploy.confirm.warning')}</p>
             {deployState?.running === true && (
-              <DeployProgress state={deployState} nameOf={deploymentNameOf} t={t} />
+              <DeployProgress state={deployState} nameOf={deploymentNameOf} t={t} openSession={openSession} />
             )}
             {deployError !== '' && (
               <div className={css.testError} role="alert"><span>{deployError}</span></div>
@@ -1008,11 +1009,13 @@ function DeployProgress(props: {
   state: BotDeployState
   nameOf: (id: string) => string
   t: (key: RockBotManagerKey) => string
+  openSession: (sessionId: string) => void
 }): ReactElement {
-  const { state, nameOf, t } = props
+  const { state, nameOf, t, openSession } = props
   const percent = state.total === 0 ? 0 : Math.round((state.done / state.total) * 100)
   const label = `${t('deploy.progress')} ${String(state.done)}/${String(state.total)}`
   const current = state.current === undefined ? undefined : nameOf(state.current)
+  const sessionId = state.sessionId
   return (
     <div className={css.deployProgress} role="status" aria-live="polite">
       <StateDot state="ongoing" />
@@ -1028,6 +1031,11 @@ function DeployProgress(props: {
       >
         <span className={css.deployFill} style={{ width: `${String(percent)}%` }} />
       </span>
+      {sessionId !== undefined && (
+        <Button size="sm" variant="ghost" icon={<IconRightUpOutlineRegular size={14} />} onClick={() => { openSession(sessionId) }}>
+          {t('progress.viewSession')}
+        </Button>
+      )}
     </div>
   )
 }
