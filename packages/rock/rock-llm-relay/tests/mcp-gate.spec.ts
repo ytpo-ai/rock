@@ -1,12 +1,13 @@
 import { createHmac } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_GLOBAL_BOT_AUTH_KEY, RockLlmRelay } from '../src/relay.ts'
+import { RockLlmRelay } from '../src/relay.ts'
 import { RelayStore } from '../src/store.ts'
 import type { ProjectAuth, ProjectBotScope } from '../src/types.ts'
 
 const PROJECT = 'proj-a'
 const BOT_NO = 'B0005'
 const PROJECT_KEY = 'sk-proj-test-key'
+const SESSION_ID = 'session-agent-1'
 
 const SCOPES: Record<string, ProjectBotScope> = {
   'bot-project': { projectId: PROJECT, no: BOT_NO },
@@ -17,13 +18,30 @@ const AUTH: Record<string, ProjectAuth> = {
   [PROJECT]: { projectId: PROJECT, enabled: true, botAuthKey: PROJECT_KEY },
 }
 
-function marker(projectId: string = PROJECT, botNo: string = BOT_NO, key: string = PROJECT_KEY, ts: number = Date.now()): string {
-  const sig = createHmac('sha256', key).update(`${projectId}|${botNo}|${ts}`).digest('hex')
-  return `[SEAGULL-BOT-AUTH v1 project=${projectId} bot=${botNo} ts=${ts} sig=${sig}]`
+function marker(
+  projectId: string = PROJECT,
+  botNo: string = BOT_NO,
+  key: string = PROJECT_KEY,
+  ts: number = Date.now(),
+  sessionId: string = SESSION_ID,
+): string {
+  const sig = createHmac('sha256', key).update(`${projectId}|${botNo}|${sessionId}|${ts}`).digest('hex')
+  return `[SEAGULL-BOT-AUTH v1 project=${projectId} bot=${botNo} agentSessionId=${sessionId} ts=${ts} sig=${sig}]`
 }
 
 function jsonResponse(): Response {
   return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [] } }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+function toolsListResponse(): Response {
+  return new Response(JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    result: { tools: [{ name: 'create-bot', description: 'create', inputSchema: { type: 'object' } }] },
+  }), {
     status: 200,
     headers: { 'content-type': 'application/json' },
   })
@@ -60,14 +78,6 @@ describe('RockLlmRelay MCP gate', () => {
     return { server, forward, onForward, store }
   }
 
-  async function postLlm(port: number, agentBotId: string, content: string): Promise<Response> {
-    return fetch(`http://127.0.0.1:${port}/v1/bots/${agentBotId}/chat/completions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer sk-rock-test' },
-      body: JSON.stringify({ model: 'seagull-relay', messages: [{ role: 'user', content }] }),
-    })
-  }
-
   async function postMcp(port: number, agentBotId: string, method: string, params: unknown): Promise<Response> {
     return fetch(`http://127.0.0.1:${port}/v1/bots/${agentBotId}/mcp`, {
       method: 'POST',
@@ -76,48 +86,65 @@ describe('RockLlmRelay MCP gate', () => {
     })
   }
 
-  it('registers a verified token on the LLM path', async () => {
-    const { server, store } = makeRelay()
+  function register(port: number, agentBotId: string, token: string): Promise<Response> {
+    return postMcp(port, agentBotId, 'tools/call', { name: 'seagull_register_bot_session', arguments: { botSessionAuth: token } })
+  }
+
+  it('registers a verified token via the register tool and writes the auth table', async () => {
+    const { server, store, forward } = makeRelay()
     const port = await server.start()
     const token = marker()
 
-    const response = await postLlm(port, 'bot-project', token)
+    const response = await register(port, 'bot-project', token)
 
     expect(response.status).toBe(200)
     expect(store.lookupSessionAuth(token)).toMatchObject({
+      sessionId: SESSION_ID,
       botNo: BOT_NO,
       projectId: PROJECT,
-      isProjectAuthValidated: true,
     })
+    expect(forward).not.toHaveBeenCalled()
   })
 
   it('registers a global bot token verified against the default key', async () => {
     const { server, store } = makeRelay()
     const port = await server.start()
-    const token = marker('', BOT_NO, DEFAULT_GLOBAL_BOT_AUTH_KEY)
+    const token = marker('', BOT_NO, `sk-proj-${'0'.repeat(64)}`)
 
-    const response = await postLlm(port, 'bot-global', token)
+    const response = await register(port, 'bot-global', token)
 
     expect(response.status).toBe(200)
     expect(store.lookupSessionAuth(token)).toMatchObject({
       botNo: BOT_NO,
       projectId: '',
-      isProjectAuthValidated: false,
     })
+  })
+
+  it('rejects an invalid token on the register tool', async () => {
+    const { server, store, forward } = makeRelay()
+    const port = await server.start()
+    const token = marker(PROJECT, BOT_NO, 'wrong-key')
+
+    const response = await register(port, 'bot-project', token)
+
+    expect(response.status).toBe(401)
+    expect((await response.json() as { error: { code: string } }).error.code).toBe('bot_session_auth_invalid')
+    expect(store.lookupSessionAuth(token)).toBeUndefined()
+    expect(forward).not.toHaveBeenCalled()
   })
 
   it('admits a tools/call with a registered token and forwards the body unchanged', async () => {
     const { server, forward } = makeRelay()
     const port = await server.start()
     const token = marker()
-    await postLlm(port, 'bot-project', token)
+    await register(port, 'bot-project', token)
 
     const params = { name: 'create-bot', arguments: { botSessionAuth: token, name: 'demo' } }
     const response = await postMcp(port, 'bot-project', 'tools/call', params)
 
     expect(response.status).toBe(200)
-    expect(forward).toHaveBeenCalledTimes(2)
-    const [url, init] = forward.mock.calls[1]! as [string, RequestInit]
+    expect(forward).toHaveBeenCalledTimes(1)
+    const [url, init] = forward.mock.calls[0]! as [string, RequestInit]
     expect(url).toBe('http://cloud.test/api/v1/mcp')
     const body = JSON.parse(init.body as string) as { params: { arguments: Record<string, unknown> } }
     expect(body.params.arguments.botSessionAuth).toBe(token)
@@ -139,6 +166,19 @@ describe('RockLlmRelay MCP gate', () => {
     expect(forward).not.toHaveBeenCalled()
   })
 
+  it('injects the register tool into tools/list', async () => {
+    const { server, forward } = makeRelay()
+    forward.mockResolvedValue(toolsListResponse())
+    const port = await server.start()
+
+    const response = await postMcp(port, 'bot-project', 'tools/list', {})
+
+    expect(response.status).toBe(200)
+    const body = await response.json() as { result: { tools: Array<{ name: string }> } }
+    expect(body.result.tools.map(tool => tool.name)).toContain('seagull_register_bot_session')
+    expect(forward).toHaveBeenCalledTimes(1)
+  })
+
   it('forwards a non-tools/call method without a token', async () => {
     const { server, forward } = makeRelay()
     const port = await server.start()
@@ -157,12 +197,12 @@ describe('RockLlmRelay MCP gate', () => {
     })
     const port = await server.start()
     const token = marker()
-    await postLlm(port, 'bot-project', token)
+    await register(port, 'bot-project', token)
 
     const response = await postMcp(port, BOT_NO, 'tools/call', { name: 'create-bot', arguments: { botSessionAuth: token } })
 
     expect(response.status).toBe(200)
-    const [, init] = forward.mock.calls[1]! as [string, RequestInit]
+    const [, init] = forward.mock.calls[0]! as [string, RequestInit]
     expect((init.headers as Headers).get('x-seagull-agent-bot-id')).toBe('bot-project')
   })
 })

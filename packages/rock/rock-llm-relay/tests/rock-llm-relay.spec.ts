@@ -238,7 +238,9 @@ describe('RockLlmRelay', () => {
     const [, init] = forward.mock.calls[0]! as [string, RequestInit]
     const forwarded = init.headers as Headers
     expect(forwarded.get('x-rock-session-id')).toBe('bot-test-123')
-    expect(forwarded.get('x-session-id')).toBe('tool-session-456')
+    // The inbound `x-session-id` is ignored; with no bound info entry or body
+    // `sessionId`, the relay does not stamp `x-session-id`.
+    expect(forwarded.get('x-session-id')).toBeNull()
   })
 
   it('falls back to the body sessionId as the tool session id and forwards x-session-id', async () => {
