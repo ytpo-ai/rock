@@ -20,6 +20,7 @@ import {
   type RockLlmRelayOptions,
   type SessionBinding,
   type SessionInfoEntry,
+  type TokenSource,
 } from './types.ts'
 
 /** Default project token lifetime: 24 hours. */
@@ -470,6 +471,7 @@ export class RockLlmRelay {
       const verified = this.verifyProjectClaims(claims, scope)
       if (verified.valid && verified.projectId !== undefined) {
         const entry = this.registerSessionInfo(verified, scope, rockSessionId)
+        this.registerSessionAuth(verified, scope, 'messages')
         this.rememberBinding(bindingKey, {
           validated: true,
           projectId: verified.projectId,
@@ -531,6 +533,7 @@ export class RockLlmRelay {
   private registerSessionAuth(
     verified: ProjectTokenVerification,
     scope: ProjectBotScope | undefined,
+    tokenFrom: TokenSource,
   ): void {
     const token = verified.token
     if (token === undefined) return
@@ -540,6 +543,7 @@ export class RockLlmRelay {
       botNo: scope?.no?.trim() ?? '',
       projectId,
       createTs: Date.now(),
+      tokenFrom,
     })
     this.persistNow()
   }
@@ -681,7 +685,7 @@ export class RockLlmRelay {
       })
       return
     }
-    this.registerSessionAuth(verified, scope)
+    this.registerSessionAuth(verified, scope, 'mcp')
     this.writeJson(res, 200, {
       jsonrpc: '2.0',
       ...(record.id === undefined ? {} : { id: record.id }),

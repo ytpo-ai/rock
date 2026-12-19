@@ -82,8 +82,14 @@ export class RelayStore {
     await this.loadInfo()
   }
 
-  /** Register one verified token, evicting the oldest entry past the cap. */
+  /**
+   * Register one verified token, evicting the oldest entry past the cap. The
+   * first registration for a token wins so `tokenFrom` records the earliest
+   * discovery source (an LLM message scan does not overwrite an earlier MCP
+   * registration, and vice versa).
+   */
   registerSessionAuth(token: string, entry: SessionAuthEntry): void {
+    if (this.sessionAuth.has(token)) return
     this.sessionAuth.set(token, entry)
     if (this.sessionAuth.size > MAX_SESSION_AUTH_ENTRIES) {
       const oldest = this.sessionAuth.keys().next().value
@@ -236,11 +242,13 @@ function parseSessionAuthEntry(value: unknown): SessionAuthEntry | undefined {
   if (typeof botNo !== 'string') return undefined
   if (typeof projectId !== 'string') return undefined
   if (typeof record.createTs !== 'number') return undefined
+  const tokenFrom = record.tokenFrom === 'messages' ? 'messages' : 'mcp'
   return {
     sessionId,
     botNo,
     projectId,
     createTs: record.createTs,
+    tokenFrom,
   }
 }
 

@@ -140,6 +140,9 @@ export interface DerivedSession {
   createdAt: number
 }
 
+/** How a registered `botSessionAuth` token was discovered by the relay. */
+export type TokenSource = 'mcp' | 'messages'
+
 /** One registered `botSessionAuth` token → session mapping (the token is the map key). */
 export interface SessionAuthEntry {
   /** The agent session id bound into the token (empty when the token omitted `--session-id`). */
@@ -150,6 +153,8 @@ export interface SessionAuthEntry {
   projectId: string
   /** Epoch-millisecond registration timestamp. */
   createTs: number
+  /** Where the token was discovered: the MCP register tool (`mcp`) or the LLM message scan (`messages`). */
+  tokenFrom: TokenSource
 }
 
 /** One session-info entry keyed by the relay's `rock-session-id` (LLM path lookup). */

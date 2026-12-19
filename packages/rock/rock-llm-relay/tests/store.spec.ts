@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -11,6 +11,7 @@ function entry(overrides: Partial<SessionAuthEntry> = {}): SessionAuthEntry {
     botNo: 'B0005',
     projectId: 'proj-a',
     createTs: Date.now(),
+    tokenFrom: 'mcp',
     ...overrides,
   }
 }
@@ -65,6 +66,44 @@ describe('RelayStore', () => {
       projectId: 'proj-a',
       isProjectAuthValidated: true,
     })
+  })
+
+  it('persists and reloads the token discovery source', async () => {
+    const { store, dir } = await makeStore()
+    store.registerSessionAuth('token-mcp', entry({ tokenFrom: 'mcp' }))
+    store.registerSessionAuth('token-msg', entry({ tokenFrom: 'messages' }))
+    await store.persist()
+
+    const reloaded = new RelayStore(() => ({
+      sessionsPath: join(dir, 'relay-sessions.json'),
+      authPath: join(dir, 'relay-session-auth.json'),
+      infoPath: join(dir, 'relay-session-info.json'),
+    }))
+    await reloaded.load()
+    expect(reloaded.lookupSessionAuth('token-mcp')?.tokenFrom).toBe('mcp')
+    expect(reloaded.lookupSessionAuth('token-msg')?.tokenFrom).toBe('messages')
+  })
+
+  it('keeps the first registration source for a token', () => {
+    const store = new RelayStore()
+    store.registerSessionAuth('token-1', entry({ tokenFrom: 'mcp' }))
+    store.registerSessionAuth('token-1', entry({ tokenFrom: 'messages' }))
+    expect(store.lookupSessionAuth('token-1')?.tokenFrom).toBe('mcp')
+  })
+
+  it('defaults the discovery source to mcp for legacy entries without tokenFrom', async () => {
+    const { dir } = await makeStore()
+    await writeFile(join(dir, 'relay-session-auth.json'), JSON.stringify({
+      'legacy-token': { sessionId: 's', botNo: 'B0005', projectId: 'proj-a', createTs: Date.now() },
+    }))
+
+    const reloaded = new RelayStore(() => ({
+      sessionsPath: join(dir, 'relay-sessions.json'),
+      authPath: join(dir, 'relay-session-auth.json'),
+      infoPath: join(dir, 'relay-session-info.json'),
+    }))
+    await reloaded.load()
+    expect(reloaded.lookupSessionAuth('legacy-token')?.tokenFrom).toBe('mcp')
   })
 
   it('drops expired tokens and info entries on load', async () => {

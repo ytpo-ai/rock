@@ -103,6 +103,7 @@ describe('RockLlmRelay MCP gate', () => {
       sessionId: SESSION_ID,
       botNo: BOT_NO,
       projectId: PROJECT,
+      tokenFrom: 'mcp',
     })
     expect(forward).not.toHaveBeenCalled()
   })

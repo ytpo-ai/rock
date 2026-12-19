@@ -233,6 +233,26 @@ describe('RockLlmRelay project token gate', () => {
     expect(forwarded.get('x-session-id')).toBe('session-agent-1')
   })
 
+  it('registers a token discovered by the LLM message scan with tokenFrom messages', async () => {
+    const { server, store } = makeRelay()
+    const port = await server.start()
+    const token = marker(PROJECT, BOT_NO, PROJECT_KEY, Date.now(), 'session-agent-1')
+
+    const response = await post(
+      port,
+      'bot-project',
+      chat([{ role: 'user', content: token }]),
+      { 'x-rock-session-id': 'rock-scan-auth' },
+    )
+
+    expect(response.status).toBe(200)
+    expect(store.lookupSessionAuth(token)).toMatchObject({
+      sessionId: 'session-agent-1',
+      projectId: PROJECT,
+      tokenFrom: 'messages',
+    })
+  })
+
   it('serves a request from a session-info entry without a marker', async () => {
     const { server, forward, store } = makeRelay()
     const port = await server.start()
