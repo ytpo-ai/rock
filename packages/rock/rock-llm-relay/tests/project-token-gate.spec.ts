@@ -41,9 +41,10 @@ function marker(
   key: string = PROJECT_KEY,
   ts: number = Date.now(),
   sessionId: string = '',
+  agentName: string = 'dsh',
 ): string {
-  const sig = createHmac('sha256', key).update(`${projectId}|${botNo}|${sessionId}|${ts}`).digest('hex')
-  return `[SEAGULL-BOT-AUTH v1 project=${projectId} bot=${botNo} agentSessionId=${sessionId} ts=${ts} sig=${sig}]`
+  const sig = createHmac('sha256', key).update(`${projectId}|${botNo}|${agentName}|${sessionId}|${ts}`).digest('hex')
+  return `[SEAGULL-BOT-AUTH v1 project=${projectId} bot=${botNo} agentName=${agentName} agentSessionId=${sessionId} ts=${ts} sig=${sig}]`
 }
 
 function sseResponse(): Response {
@@ -123,6 +124,13 @@ describe('RockLlmRelay project token gate', () => {
     const claims = extractProjectTokenClaims([token])
     expect(claims).toHaveLength(1)
     expect(claims[0]!.sessionId).toBe('session-agent-1')
+  })
+
+  it('extracts the agentName from the marker', () => {
+    const token = marker(PROJECT, BOT_NO, PROJECT_KEY, 1700000000000, '', 'codex')
+    const claims = extractProjectTokenClaims([token])
+    expect(claims).toHaveLength(1)
+    expect(claims[0]!.agentName).toBe('codex')
   })
 
   it('immediately rejects a project bot with no token and no identity skill', async () => {

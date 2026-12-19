@@ -24,9 +24,10 @@ function marker(
   key: string = PROJECT_KEY,
   ts: number = Date.now(),
   sessionId: string = SESSION_ID,
+  agentName: string = 'dsh',
 ): string {
-  const sig = createHmac('sha256', key).update(`${projectId}|${botNo}|${sessionId}|${ts}`).digest('hex')
-  return `[SEAGULL-BOT-AUTH v1 project=${projectId} bot=${botNo} agentSessionId=${sessionId} ts=${ts} sig=${sig}]`
+  const sig = createHmac('sha256', key).update(`${projectId}|${botNo}|${agentName}|${sessionId}|${ts}`).digest('hex')
+  return `[SEAGULL-BOT-AUTH v1 project=${projectId} bot=${botNo} agentName=${agentName} agentSessionId=${sessionId} ts=${ts} sig=${sig}]`
 }
 
 function jsonResponse(): Response {

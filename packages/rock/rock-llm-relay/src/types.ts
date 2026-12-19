@@ -101,6 +101,8 @@ export interface ProjectTokenClaim {
   projectId: string
   /** Bot number (工号) the token was issued for. */
   botNo: string
+  /** Agent/executor name (e.g. `dsh`) the token was issued for; empty when the token omitted `--agent-name`. */
+  agentName: string
   /** Agent session id bound into the token; empty when the token omitted `--session-id`. */
   sessionId: string
   /** Issue timestamp in epoch milliseconds. */

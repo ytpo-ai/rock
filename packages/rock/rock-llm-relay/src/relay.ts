@@ -50,9 +50,9 @@ export const DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS = 7
  */
 export const DEFAULT_GLOBAL_BOT_AUTH_KEY = `sk-proj-${'0'.repeat(64)}`
 
-/** Fixed marker format shared with the `seagull-bot-token` binary (project id and session id may be empty). */
+/** Fixed marker format shared with the `seagull-bot-token` binary (project id, agent name, and session id may be empty). */
 const PROJECT_TOKEN_MARKER_PATTERN = new RegExp(
-  String.raw`\[SEAGULL-BOT-AUTH v1 project=([^\s\]]*) bot=([^\s\]]+) agentSessionId=([^\s\]]*) ts=(\d+) sig=([0-9a-fA-F]{64})\]`,
+  String.raw`\[SEAGULL-BOT-AUTH v1 project=([^\s\]]*) bot=([^\s\]]+) agentName=([^\s\]]*) agentSessionId=([^\s\]]*) ts=(\d+) sig=([0-9a-fA-F]{64})\]`,
   'g',
 )
 
@@ -135,12 +135,13 @@ export function extractProjectTokenClaims(texts: readonly string[]): ProjectToke
     while ((match = PROJECT_TOKEN_MARKER_PATTERN.exec(text)) !== null) {
       const projectId = match[1]
       const botNo = match[2]
-      const sessionId = match[3] ?? ''
-      const ts = Number(match[4])
-      const sig = match[5]
+      const agentName = match[3] ?? ''
+      const sessionId = match[4] ?? ''
+      const ts = Number(match[5])
+      const sig = match[6]
       if (projectId === undefined || botNo === undefined || sig === undefined) continue
       if (!Number.isSafeInteger(ts)) continue
-      claims.push({ projectId, botNo, sessionId, ts, sig: sig.toLowerCase(), raw: match[0] })
+      claims.push({ projectId, botNo, agentName, sessionId, ts, sig: sig.toLowerCase(), raw: match[0] })
     }
   }
   return claims
@@ -178,7 +179,7 @@ export interface ProjectTokenVerification {
 
 /**
  * Verify one parsed project-token claim: bot binding, key availability, time
- * window, and the HMAC over `<projectId>|<botNo>|<sessionId>|<ts>`.
+ * window, and the HMAC over `<projectId>|<botNo>|<agentName>|<sessionId>|<ts>`.
  * @param claim - Parsed marker claim.
  * @param options - Routed bot scope, project auth resolver, and token timing.
  * @returns The verification result with the declared project and session id when valid.
@@ -206,7 +207,7 @@ export function verifyProjectTokenClaim(
   if (age > ttlMs + skewMs) return invalidProjectToken('token expired')
   if (age < -skewMs) return invalidProjectToken('token timestamp is in the future')
   const expected = createHmac('sha256', key)
-    .update(`${claim.projectId}|${claim.botNo}|${claim.sessionId}|${claim.ts}`)
+    .update(`${claim.projectId}|${claim.botNo}|${claim.agentName}|${claim.sessionId}|${claim.ts}`)
     .digest()
   const actual = Buffer.from(claim.sig, 'hex')
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
