@@ -151,7 +151,7 @@ describe('RockProjectController.convergeProjectAuthFiles', () => {
     const path = join(projectDir, '.seagull', 'project.json')
     expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ botAuthKey: 'sk-proj-key-v1' })
 
-    projects[0].botAuthKey = 'sk-proj-key-v2'
+    projects[0]!.botAuthKey = 'sk-proj-key-v2'
     await controller.listProjects()
 
     expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ botAuthKey: 'sk-proj-key-v2' })
@@ -162,7 +162,7 @@ describe('RockProjectController.convergeProjectAuthFiles', () => {
     const { controller, projectDir } = await mountController({ projects })
     await controller.listProjects()
 
-    projects[0].botAuthKey = 'sk-proj-key-v2'
+    projects[0]!.botAuthKey = 'sk-proj-key-v2'
     await controller.listProjects()
 
     expect(existsSync(join(projectDir, '.seagull', 'project.json'))).toBe(false)
