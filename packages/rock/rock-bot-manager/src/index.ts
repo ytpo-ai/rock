@@ -52,9 +52,9 @@ const ASSISTANT_PRESET = 'assistant'
 
 /** Execution backend → config skill slug. */
 const DEPLOY_SKILLS: Readonly<Record<string, string>> = {
-  codex: 'rock-config-codex',
-  dsh: 'rock-config-dsh',
-  opencode: 'rock-config-opencode',
+  codex: 'rock-deploy-bot-codex',
+  dsh: 'rock-deploy-bot-dsh',
+  opencode: 'rock-deploy-bot-opencode',
 }
 
 /** Tool types the binding selector offers before deployment overrides them. */

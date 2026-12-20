@@ -90,7 +90,7 @@ describe('deploySkillsPromptSection', () => {
     expect(section).toContain('rock-task-receipt')
     expect(section).toContain('回执正文。')
     expect(section).toContain('frontmatter，逐字写入')
-    expect(section).toContain('rock-config-<tool>')
+    expect(section).toContain('rock-deploy-bot-<tool>')
     expect(section).toContain('清单为空则跳过该章节')
   })
 

@@ -19,13 +19,13 @@ describe('rock-skill-get', () => {
     await apply(ctx, {})
 
     const blocks = tool().output.render({}, {
-      slug: 'rock-config-dsh',
-      name: 'rock-config-dsh',
+      slug: 'rock-deploy-bot-dsh',
+      name: 'rock-deploy-bot-dsh',
       content: '# dsh 执行器：部署 bot\n\n写 provider 并重启。',
     })
 
     expect(blocks).toEqual([
-      { type: 'text', text: 'Loaded skill "rock-config-dsh"\n\n# dsh 执行器：部署 bot\n\n写 provider 并重启。' },
+      { type: 'text', text: 'Loaded skill "rock-deploy-bot-dsh"\n\n# dsh 执行器：部署 bot\n\n写 provider 并重启。' },
     ])
   })
 })

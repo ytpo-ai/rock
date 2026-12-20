@@ -26,7 +26,7 @@ export async function apply(ctx: Context, _config: Config): Promise<void> {
       slug: {
         type: 'string',
         required: true,
-        description: 'The skill slug shown in the [技能·目录] summary, e.g. rock-tool-detect or rock-runner-dsh.',
+        description: 'The skill slug shown in the [技能·目录] summary, e.g. rock-runner-detection or rock-runner-detection-dsh.',
       },
     },
     output: {

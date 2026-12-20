@@ -136,7 +136,7 @@ describe('debugPrompt', () => {
 
   it('instructs the assistant to retrieve the runner skill', () => {
     const prompt = debugPrompt(TOOLS[0])
-    expect(prompt).toContain('rock-runner-<tool>')
+    expect(prompt).toContain('rock-runner-detection-<tool>')
   })
 
   it('does not embed the service hint or install doc url inline', () => {

@@ -22,7 +22,7 @@ export function detectPrompt(tools: readonly ToolDescriptor[]): string {
     '你是员工工作台的专属助理。请检测以下执行器是否已安装、以及是否有长驻服务/daemon 或监听端口正在运行：',
     ids,
     '',
-    '先在你的技能目录中检索工具检测相关 skill（`rock-tool-detect` 与对应 `rock-runner-<tool>`），取回全文后按其方法执行。',
+    '先在你的技能目录中检索工具检测相关 skill（`rock-runner-detection` 与对应 `rock-runner-detection-<tool>`），取回全文后按其方法执行。',
     '',
     '完成后输出两部分：',
     '1. 一个 Markdown 表格，列：执行器 | 是否安装 | 是否运行 | 版本 | 客户端类型；',
@@ -102,7 +102,7 @@ export function debugPrompt(tool: ToolDescriptor, connection?: ToolConnectionCon
   }
   lines.push(
     '',
-    '先在你的技能目录中检索该执行器的调试 skill（`rock-runner-<tool>`），取回全文后按其协议与步骤执行。',
+    '先在你的技能目录中检索该执行器的调试 skill（`rock-runner-detection-<tool>`），取回全文后按其协议与步骤执行。',
     '',
     '最后输出一个 ```json 代码块，内含单个 JSON 对象：',
     '{"ok": true/false, "summary": "<一句话结论>", "diagnostic": "<失败原因或下一步，成功时省略>"}',

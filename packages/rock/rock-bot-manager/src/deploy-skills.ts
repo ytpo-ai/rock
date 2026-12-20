@@ -73,7 +73,7 @@ export function deploySkillsPromptSection(skills: DeploySkill[]): string {
   return [
     '以下 deploySkills 是本次必须安装到执行器的 skill 清单（markdown 已含 frontmatter，逐字写入）：',
     JSON.stringify({ deploySkills: listed }, null, 2),
-    '按本工具配置 skill（rock-config-<tool>）的 skill 安装章节逐个安装；清单为空则跳过该章节。',
+    '按本工具配置 skill（rock-deploy-bot-<tool>）的 skill 安装章节逐个安装；清单为空则跳过该章节。',
   ].join('\n')
 }
 
