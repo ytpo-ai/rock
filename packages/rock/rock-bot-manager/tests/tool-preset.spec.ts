@@ -8,9 +8,9 @@ describe('presetForToolType', () => {
     expect(presetForToolType('opencode')).toBe('rock-opencode')
   })
 
-  it('falls back to codex for unknown bindings', () => {
-    expect(presetForToolType('pi')).toBe('rock-codex')
-    expect(presetForToolType('acp')).toBe('rock-codex')
-    expect(presetForToolType('')).toBe('rock-codex')
+  it('rejects unknown bindings instead of falling back to codex', () => {
+    expect(() => presetForToolType('pi')).toThrow()
+    expect(() => presetForToolType('acp')).toThrow()
+    expect(() => presetForToolType('')).toThrow()
   })
 })
