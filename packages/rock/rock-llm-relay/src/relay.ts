@@ -199,8 +199,9 @@ export function verifyProjectTokenClaim(
   if (botProjectId.length > 0 && claim.projectId !== botProjectId) {
     return invalidProjectToken('token project does not match bot project')
   }
-  const auth = options.resolveProjectAuth(claim.projectId)
-  const key = auth?.botAuthKey ?? (claim.projectId === '' ? DEFAULT_GLOBAL_BOT_AUTH_KEY : undefined)
+  const key = claim.projectId === ''
+    ? DEFAULT_GLOBAL_BOT_AUTH_KEY
+    : options.resolveProjectAuth(claim.projectId)?.botAuthKey
   if (key === undefined || key.length === 0) {
     return invalidProjectToken('project auth key unavailable')
   }

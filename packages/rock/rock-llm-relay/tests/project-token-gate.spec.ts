@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  DEFAULT_GLOBAL_BOT_AUTH_KEY,
   DEFAULT_PROJECT_TOKEN_GRACE_REQUESTS,
   DEFAULT_PROJECT_TOKEN_SKEW_MS,
   DEFAULT_PROJECT_TOKEN_TTL_MS,
@@ -349,6 +350,26 @@ describe('RockLlmRelay project token gate', () => {
 
     expect(response.status).toBe(200)
     expect(((forward.mock.calls[0]![1] as RequestInit).headers as Headers).get('x-seagull-project-id')).toBe(PROJECT)
+  })
+
+  it('verifies an empty-project global bot token without resolving project auth', async () => {
+    const { server, forward } = makeRelay({
+      resolveProjectAuth: (projectId) => {
+        if (projectId === '') throw new Error('projectDir must be a non-empty path segment')
+        return AUTH[projectId]
+      },
+    })
+    const port = await server.start()
+
+    const response = await post(
+      port,
+      'bot-global',
+      chat([{ role: 'user', content: marker('', BOT_NO, DEFAULT_GLOBAL_BOT_AUTH_KEY, Date.now(), 'session-global-empty') }]),
+      { 'x-rock-session-id': 'global-empty-project-token' },
+    )
+
+    expect(response.status).toBe(200)
+    expect(((forward.mock.calls[0]![1] as RequestInit).headers as Headers).get('x-seagull-project-id')).toBeNull()
   })
 
   it('rejects a global bot token that does not belong to the routed bot', async () => {
