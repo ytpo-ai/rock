@@ -82,6 +82,7 @@ async function mountController(options: {
   })
   ctx.provide('rockProjects', {
     resolveProjectAuth: (projectId: string) => options.projectAuth[projectId],
+    ensureProjectFile: () => {},
   })
   ctx.provide('agentPresets', {
     resolve: async (id: string) => ({ id }),
@@ -143,7 +144,7 @@ describe('RockTasksController project dispatch', () => {
     expect(runCalls).toHaveLength(0)
   })
 
-  it('injects the project token into the dispatched prompt and passes it to the relay', async () => {
+  it('instructs the bot to activate its identity skill and does not inject a project token', async () => {
     const { controller, root, followups } = await mountController({
       claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a' }],
       projectAuth: { 'proj-a': { enabled: true, botAuthKey: 'sk-proj-key' } },
@@ -152,11 +153,10 @@ describe('RockTasksController project dispatch', () => {
     await expect(controller.runTask('task-1', 'bot-project')).resolves.toMatchObject({ id: 'task-1' })
 
     expect(followups).toHaveLength(1)
-    const serialized = JSON.stringify(followups[0])
-    expect(serialized).toContain('[SEAGULL-BOT-AUTH v1 project=proj-a bot=B0005 ts=')
-    expect(serialized).toMatch(/sig=[0-9a-f]{64}\]/)
     const prompt = (followups[0] as { content: Array<{ text: string }> }).content[0]!.text
-    expect(prompt).toContain('projectToken: [SEAGULL-BOT-AUTH v1 project=proj-a bot=B0005 ts=')
+    expect(prompt).toContain('首先激活 `bot-b0005` 身份 skill')
+    expect(prompt).not.toContain('SEAGULL-BOT-AUTH')
+    expect(prompt).not.toContain('projectToken')
     expect(await readFile(join(root, 'projects', 'proj-a', '.seagull', 'tasks', 'task-1.jsonl'), 'utf8')).toContain('task.definition')
   })
 })
