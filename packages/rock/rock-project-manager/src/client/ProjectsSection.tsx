@@ -4,8 +4,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import {
-  Button, IconEditOutlineRegular, IconFolderOpenOutlineRegular, IconRefreshOutlineRegular,
-  IconSearchOutlineRegular, Input, Modal, StateDot, Tag, Toast,
+  Button, IconCloseOutlineRegular, IconEditOutlineRegular, IconEllipsisOutlineRegular,
+  IconFolderOpenOutlineRegular, IconPlayOutlineRegular, IconRefreshOutlineRegular,
+  IconSearchOutlineRegular, Input, Menu, MenuItemButton, Modal, StateDot, Tag, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ProjectRow } from '@ytpo-ai/rock-project-manager/types'
 import { filterProjects, projectDirLabel } from './filter.ts'
@@ -19,6 +20,9 @@ export interface ProjectsSectionInjected {
   remote: {
     listProjects(): Promise<RemoteResult<ProjectRow[]>>
     setProjectDir(projectId: string, dir: string | null): Promise<RemoteResult<ProjectRow>>
+    enableProject(projectId: string): Promise<RemoteResult<ProjectRow>>
+    disableProject(projectId: string): Promise<RemoteResult<ProjectRow>>
+    copySeagullDir(projectId: string, fromDir: string, toDir: string): Promise<RemoteResult<{ copied: boolean }>>
   }
 }
 
@@ -35,6 +39,8 @@ export function ProjectsSection({ t, remote }: ProjectsSectionProps): ReactEleme
   const [dirTarget, setDirTarget] = useState<ProjectRow | null>(null)
   const [dirValue, setDirValue] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [cardMenu, setCardMenu] = useState<string | null>(null)
+  const [copyTarget, setCopyTarget] = useState<{ project: ProjectRow; fromDir: string; toDir: string } | null>(null)
   const [toast, setToast] = useState<{ text: string; key: number; success: boolean } | null>(null)
 
   useEffect(() => {
@@ -86,36 +92,70 @@ export function ProjectsSection({ t, remote }: ProjectsSectionProps): ReactEleme
     if (!submitting) setDirTarget(null)
   }
 
+  const applyDirResult = (result: RemoteResult<ProjectRow>, fromDir: string, savedText: string): void => {
+    setSubmitting(false)
+    if (result.ok) {
+      const updated = result.value
+      setProjects(projects.map(project => project.id === updated.id ? updated : project))
+      setDirTarget(null)
+      if (fromDir !== updated.dir) {
+        setCopyTarget({ project: updated, fromDir, toDir: updated.dir })
+      } else {
+        showToast(savedText, true)
+      }
+    } else {
+      showToast(result.error.message, false)
+    }
+  }
+
   const submitDir = (event: FormEvent): void => {
     event.preventDefault()
     if (dirTarget === null) return
     setSubmitting(true)
     const value = dirValue.trim()
+    const fromDir = dirTarget.dir
     void remote.setProjectDir(dirTarget.id, value.length === 0 ? null : value).then((result) => {
-      setSubmitting(false)
-      if (result.ok) {
-        setProjects(projects.map(project => project.id === result.value.id ? result.value : project))
-        setDirTarget(null)
-        showToast(value.length === 0 ? t('toast.reset') : t('toast.saved'), true)
-      } else {
-        showToast(result.error.message, false)
-      }
+      applyDirResult(result, fromDir, value.length === 0 ? t('toast.reset') : t('toast.saved'))
     })
   }
 
   const resetDir = (): void => {
     if (dirTarget === null) return
     setSubmitting(true)
+    const fromDir = dirTarget.dir
     void remote.setProjectDir(dirTarget.id, null).then((result) => {
-      setSubmitting(false)
+      applyDirResult(result, fromDir, t('toast.reset'))
+    })
+  }
+
+  const toggleProject = (project: ProjectRow): void => {
+    setCardMenu(null)
+    const action = project.enabled ? remote.disableProject(project.id) : remote.enableProject(project.id)
+    void action.then((result) => {
       if (result.ok) {
-        setProjects(projects.map(project => project.id === result.value.id ? result.value : project))
-        setDirTarget(null)
-        showToast(t('toast.reset'), true)
+        setProjects(projects.map(p => p.id === result.value.id ? result.value : p))
+        showToast(project.enabled ? t('toast.disabled') : t('toast.enabled'), true)
       } else {
         showToast(result.error.message, false)
       }
     })
+  }
+
+  const confirmCopy = (): void => {
+    if (copyTarget === null) return
+    const { project, fromDir, toDir } = copyTarget
+    setCopyTarget(null)
+    void remote.copySeagullDir(project.id, fromDir, toDir).then((result) => {
+      if (result.ok) {
+        showToast(result.value.copied ? t('toast.copied') : t('toast.copied.none'), true)
+      } else {
+        showToast(result.error.message, false)
+      }
+    })
+  }
+
+  const skipCopy = (): void => {
+    setCopyTarget(null)
   }
 
   return (
@@ -178,6 +218,9 @@ export function ProjectsSection({ t, remote }: ProjectsSectionProps): ReactEleme
                   <span className={css.cardTitleRow}>
                     <span className={css.cardName}>{project.name}</span>
                     <span className={css.cardHeaderMeta}>
+                      <Tag tone={project.enabled ? 'success' : 'neutral'}>
+                        {project.enabled ? t('status.enabled') : t('status.disabled')}
+                      </Tag>
                       <Tag tone={project.hasOverride ? 'info' : 'neutral'}>
                         {project.hasOverride ? t('dir.custom') : t('dir.default')}
                       </Tag>
@@ -196,14 +239,36 @@ export function ProjectsSection({ t, remote }: ProjectsSectionProps): ReactEleme
               <div className={css.cardFooter}>
                 <span className={css.cardProject}>{t('dir.current')}</span>
                 <span className={css.cardFooterActions}>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon={<IconEditOutlineRegular size={14} />}
-                    onClick={() => { openDirEditor(project) }}
+                  <Menu
+                    open={cardMenu === project.id}
+                    align="end"
+                    portal
+                    anchor={(
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t('card.more')}
+                        title={t('card.more')}
+                        onClick={() => { setCardMenu(cardMenu === project.id ? null : project.id) }}
+                      >
+                        <IconEllipsisOutlineRegular size={14} />
+                      </Button>
+                    )}
+                    onClose={() => { setCardMenu(null) }}
                   >
-                    {t('settings')}
-                  </Button>
+                    <MenuItemButton
+                      icon={project.enabled ? <IconCloseOutlineRegular size={14} /> : <IconPlayOutlineRegular size={14} />}
+                      onSelect={() => { toggleProject(project) }}
+                    >
+                      {project.enabled ? t('disable') : t('enable')}
+                    </MenuItemButton>
+                    <MenuItemButton
+                      icon={<IconEditOutlineRegular size={14} />}
+                      onSelect={() => { setCardMenu(null); openDirEditor(project) }}
+                    >
+                      {t('settings')}
+                    </MenuItemButton>
+                  </Menu>
                 </span>
               </div>
             </li>
@@ -248,6 +313,28 @@ export function ProjectsSection({ t, remote }: ProjectsSectionProps): ReactEleme
               <Button variant="ghost" disabled={submitting} onClick={resetDir}>{t('dir.reset')}</Button>
             )}
             <Button variant="primary" type="submit" form={DIR_FORM_ID} disabled={submitting}>{t('dir.save')}</Button>
+          </footer>
+        </Modal>
+      )}
+
+      {copyTarget !== null && (
+        <Modal
+          open
+          onClose={skipCopy}
+          title={t('copy.title')}
+          headless
+          className={css.drawer ?? ''}
+        >
+          <header className={css.drawerHeader}>
+            <h2 className={css.drawerTitle}>{t('copy.title')}</h2>
+            <Button size="sm" variant="ghost" onClick={skipCopy} aria-label={t('dir.cancel')}>{t('dir.cancel')}</Button>
+          </header>
+          <div className={css.drawerBody}>
+            <p className={css.drawerDescription}>{t('copy.description')}</p>
+          </div>
+          <footer className={css.drawerFooter}>
+            <Button variant="ghost" onClick={skipCopy}>{t('copy.skip')}</Button>
+            <Button variant="primary" onClick={confirmCopy}>{t('copy.confirm')}</Button>
           </footer>
         </Modal>
       )}

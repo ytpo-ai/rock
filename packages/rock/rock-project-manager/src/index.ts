@@ -17,8 +17,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { resolve as resolvePath } from 'node:path'
 import { buildProjectRow, buildProjectRows, projectsFrom, type ProjectDirResolver } from './projects.ts'
 import {
+  copySeagullInto,
   keyFingerprint,
   projectFileContent,
   readActivations,
@@ -115,13 +117,12 @@ export default class RockProjectController extends TypertRemoteService {
   resolveProjectAuth(projectId: string): ProjectAuth | undefined {
     const workspace = this.workspace()
     if (workspace === undefined) return undefined
-    const activation = this.activationsForRead().get(projectId)
     const file = readProjectAuthFile(this.effectiveDir(workspace, projectId))
     const synced = this.projectSecrets.get(projectId)
     const key = file === null ? synced : file.projectId === projectId ? file.botAuthKey : undefined
     return {
       projectId,
-      enabled: activation?.enabled ?? false,
+      enabled: file !== null && file.projectId === projectId,
       ...(key === undefined || key.length === 0 ? {} : { botAuthKey: key }),
     }
   }
@@ -146,6 +147,21 @@ export default class RockProjectController extends TypertRemoteService {
       return
     }
     writeProjectFile(dir, projectFileContent(project, this.resolveBaseUrl(), key))
+  }
+
+  /**
+   * Merge-copy a project's `.seagull` folder (secret file + task archive) from
+   * an old working directory into a new one after the directory is re-bound.
+   * Returns whether anything was copied; a missing source folder is a no-op.
+   */
+  @Remote
+  copySeagullDir(projectId: string, fromDir: string, toDir: string): { copied: boolean } {
+    const workspace = this.requireWorkspace()
+    if (workspace.listProjects().find(entry => entry.id === projectId) === undefined) {
+      throw new RemoteError('rockProjects/unknown', `no project with id "${projectId}"`, {})
+    }
+    if (resolvePath(fromDir) === resolvePath(toDir)) return { copied: false }
+    return { copied: copySeagullInto(fromDir, toDir) }
   }
 
   /** Enable a project: write `.seagull/project.json` (0600) and record activation. Idempotent. */
@@ -240,19 +256,41 @@ export default class RockProjectController extends TypertRemoteService {
         if (project.botAuthKey !== undefined) this.projectSecrets.set(project.id, project.botAuthKey)
       }
       this.workspace()?.syncProjects(projects.map(({ botAuthKey: _ignored, ...rest }) => rest))
+      this.convergeProjectAuthFiles()
       this.ctx.logger.info(`rock-project-manager: synced ${projects.length} project(s)`)
     } catch (error) {
       this.ctx.logger.warn(`rock-project-manager: projects sync failed for ${url}: ${messageOf(error)}`)
     }
   }
 
-  /** A resolver folding the workspace directory facts with the local activation state. */
+  /**
+   * Converge each enabled project's secret file to the freshly synced cloud
+   * key. Only projects that already carry a `.seagull/project.json` are
+   * rewritten (and only when the key differs); disabled projects are left
+   * untouched so this never silently re-enables them.
+   */
+  private convergeProjectAuthFiles(): void {
+    const workspace = this.workspace()
+    if (workspace === undefined) return
+    for (const project of workspace.listProjects()) {
+      const key = this.projectSecrets.get(project.id)
+      if (key === undefined || key.length === 0) continue
+      const dir = this.effectiveDir(workspace, project.id)
+      const file = readProjectAuthFile(dir)
+      if (file === null || file.projectId !== project.id) continue
+      if (file.botAuthKey !== key) {
+        writeProjectFile(dir, projectFileContent(project, this.resolveBaseUrl(), key))
+      }
+    }
+  }
+
+  /** A resolver folding the workspace directory facts with the project secret file presence. */
   private resolver(workspace: WorkspaceLike): ProjectDirResolver {
     return {
       defaultProjectDir: projectId => workspace.defaultProjectDir(projectId),
       projectDir: projectId => workspace.projectDir(projectId),
       projectDirOverride: projectId => workspace.projectDirOverride(projectId),
-      isProjectEnabled: projectId => this.activationsForRead().get(projectId)?.enabled ?? false,
+      isProjectEnabled: projectId => readProjectAuthFile(this.effectiveDir(workspace, projectId)) !== null,
     }
   }
 

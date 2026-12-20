@@ -106,3 +106,80 @@ describe('RockProjectController.ensureProjectFile', () => {
     expect(existsSync(join(projectDir, '.seagull', 'project.json'))).toBe(false)
   })
 })
+
+describe('RockProjectController.copySeagullDir', () => {
+  it('merges the source .seagull folder into the destination', async () => {
+    const { controller } = await mountController({
+      projects: [{ id: 'proj-a', name: 'Project A', botAuthKey: 'sk-proj-key' }],
+    })
+    await controller.listProjects()
+    const from = await mkdtemp(join(tmpdir(), 'rock-pm-from-'))
+    const to = await mkdtemp(join(tmpdir(), 'rock-pm-to-'))
+    onTestFinished(() => rm(from, { recursive: true, force: true }))
+    onTestFinished(() => rm(to, { recursive: true, force: true }))
+
+    mkdirSync(join(from, '.seagull', 'tasks'), { recursive: true })
+    writeFileSync(join(from, '.seagull', 'project.json'), JSON.stringify({ schemaVersion: 1, projectId: 'proj-a', botAuthKey: 'sk-proj-key' }))
+    writeFileSync(join(from, '.seagull', 'tasks', 't1.jsonl'), 'line\n')
+
+    expect(controller.copySeagullDir('proj-a', from, to)).toEqual({ copied: true })
+    expect(existsSync(join(to, '.seagull', 'project.json'))).toBe(true)
+    expect(existsSync(join(to, '.seagull', 'tasks', 't1.jsonl'))).toBe(true)
+  })
+
+  it('is a no-op when the source has no .seagull folder', async () => {
+    const { controller } = await mountController({
+      projects: [{ id: 'proj-a', name: 'Project A', botAuthKey: 'sk-proj-key' }],
+    })
+    await controller.listProjects()
+    const from = await mkdtemp(join(tmpdir(), 'rock-pm-empty-'))
+    const to = await mkdtemp(join(tmpdir(), 'rock-pm-emptyto-'))
+    onTestFinished(() => rm(from, { recursive: true, force: true }))
+    onTestFinished(() => rm(to, { recursive: true, force: true }))
+
+    expect(controller.copySeagullDir('proj-a', from, to)).toEqual({ copied: false })
+  })
+})
+
+describe('RockProjectController.convergeProjectAuthFiles', () => {
+  it('rewrites a stale project file to the newly synced key on sync', async () => {
+    const projects = [{ id: 'proj-a', name: 'Project A', botAuthKey: 'sk-proj-key-v1' }]
+    const { controller, projectDir } = await mountController({ projects })
+    await controller.listProjects()
+    controller.ensureProjectFile('proj-a')
+
+    const path = join(projectDir, '.seagull', 'project.json')
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ botAuthKey: 'sk-proj-key-v1' })
+
+    projects[0].botAuthKey = 'sk-proj-key-v2'
+    await controller.listProjects()
+
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ botAuthKey: 'sk-proj-key-v2' })
+  })
+
+  it('does not re-enable a project with no secret file on sync', async () => {
+    const projects = [{ id: 'proj-a', name: 'Project A', botAuthKey: 'sk-proj-key-v1' }]
+    const { controller, projectDir } = await mountController({ projects })
+    await controller.listProjects()
+
+    projects[0].botAuthKey = 'sk-proj-key-v2'
+    await controller.listProjects()
+
+    expect(existsSync(join(projectDir, '.seagull', 'project.json'))).toBe(false)
+  })
+})
+
+describe('RockProjectController.enabled reflects the secret file', () => {
+  it('flips to enabled once the file is written', async () => {
+    const { controller } = await mountController({
+      projects: [{ id: 'proj-a', name: 'Project A', botAuthKey: 'sk-proj-key' }],
+    })
+
+    let rows = await controller.listProjects()
+    expect(rows[0]?.enabled).toBe(false)
+
+    controller.ensureProjectFile('proj-a')
+    rows = await controller.listProjects()
+    expect(rows[0]?.enabled).toBe(true)
+  })
+})

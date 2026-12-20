@@ -5,7 +5,9 @@
  *
  * @module @ytpo-ai/rock-project-manager/activation
  */
-import { appendFileSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync,
+} from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import type { ProjectActivation } from './types.ts'
@@ -67,6 +69,30 @@ export function removeProjectFile(dir: string): void {
   } catch (error) {
     // ENOENT means the file is already gone (idempotent disable); rethrow anything else.
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+}
+
+/**
+ * Merge-copy one directory's `.seagull` folder into another directory (used
+ * after a project's working directory is re-bound). Same-named destination
+ * files are overwritten by the source; destination-only files are preserved.
+ * @returns false when the source has no `.seagull` folder (nothing to copy).
+ */
+export function copySeagullInto(fromDir: string, toDir: string): boolean {
+  const from = join(fromDir, SEAGULL_DIR)
+  if (!existsSync(from) || !statSync(from).isDirectory()) return false
+  copyTree(from, join(toDir, SEAGULL_DIR))
+  return true
+}
+
+/** Recursively copy `from` into `to`, overwriting files and preserving destination-only entries. */
+function copyTree(from: string, to: string): void {
+  mkdirSync(to, { recursive: true })
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const src = join(from, entry.name)
+    const dest = join(to, entry.name)
+    if (entry.isDirectory()) copyTree(src, dest)
+    else if (entry.isFile()) copyFileSync(src, dest)
   }
 }
 
