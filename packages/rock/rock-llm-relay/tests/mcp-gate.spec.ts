@@ -188,6 +188,21 @@ describe('RockLlmRelay MCP gate', () => {
     expect(forward).not.toHaveBeenCalled()
   })
 
+  it('admits builtin.system.tool.show-schema without a registered token', async () => {
+    const { server, forward } = makeRelay()
+    const port = await server.start()
+
+    const response = await postMcp(port, 'bot-project', 'tools/call', {
+      name: 'builtin.system.tool.show-schema',
+      arguments: { toolId: 'builtin.agent.bot.list' },
+    })
+
+    expect(response.status).toBe(200)
+    expect(forward).toHaveBeenCalledTimes(1)
+    const [url] = forward.mock.calls[0]! as [string, RequestInit]
+    expect(url).toBe('http://cloud.test/api/v1/mcp')
+  })
+
   it('injects the register tool into tools/list', async () => {
     const { server, forward } = makeRelay()
     forward.mockResolvedValue(toolsListResponse())

@@ -67,6 +67,9 @@ const WIRE_PROTOCOL_BY_PATH_SUFFIX: Readonly<Record<string, string>> = {
 /** The relay-owned MCP tool that explicitly registers a bot session token. */
 const REGISTER_TOOL_NAME = 'seagull_register_bot_session'
 
+/** Cloud tools admitted through the relay without a registered `botSessionAuth`. */
+const AUTH_FREE_TOOL_NAMES = new Set(['builtin.system.tool.show-schema'])
+
 /** Tool definition injected into `tools/list` so executors can call the register tool. */
 function registerToolDefinition(): Record<string, unknown> {
   return {
@@ -647,7 +650,8 @@ export class RockLlmRelay {
   /**
    * Handle one `/mcp` relay request: intercept the relay's register tool,
    * inject it into `tools/list`, admit other `tools/call` only when the
-   * presented `botSessionAuth` is registered, and forward the body unchanged.
+   * presented `botSessionAuth` is registered (except auth-free tools such as
+   * `builtin.system.tool.show-schema`), and forward the body unchanged.
    */
   private async handleMcp(
     req: IncomingMessage,
@@ -672,6 +676,10 @@ export class RockLlmRelay {
         this.handleRegisterTool(res, route, startedAt, info, sessionIds, record, args)
         return
       }
+      if (AUTH_FREE_TOOL_NAMES.has(String(params.name ?? ''))) {
+        this.forwardMcpBody(route, startedAt, info, sessionIds, rawBody, record, res)
+        return
+      }
       const token = typeof args.botSessionAuth === 'string' && args.botSessionAuth.length > 0 ? args.botSessionAuth : undefined
       const entry = token === undefined ? undefined : this.store.lookupSessionAuth(token)
       if (entry === undefined) {
@@ -687,6 +695,22 @@ export class RockLlmRelay {
         return
       }
     }
+    await this.forwardMcpBody(route, startedAt, info, sessionIds, rawBody, record, res)
+  }
+
+  /**
+   * Forward an MCP POST body to the cloud endpoint, injecting the register tool
+   * into a `tools/list` response, and stream the result back to the caller.
+   */
+  private async forwardMcpBody(
+    route: RelayRoute,
+    startedAt: string,
+    info: RelayModelInfo,
+    sessionIds: SessionIds,
+    rawBody: string,
+    record: Record<string, unknown> | undefined,
+    res: ServerResponse,
+  ): Promise<void> {
     let upstream: Response
     try {
       upstream = await this.forwardMcp(route, rawBody)
