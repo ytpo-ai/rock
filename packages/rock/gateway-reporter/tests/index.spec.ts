@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
-import { resolveAgentBotId, resolveIdentity, toReportEvent } from '../src/index.ts'
+import { resolveAgentBotId, resolveGatewayUrl, resolveIdentity, toReportEvent } from '../src/index.ts'
 
 describe('resolveIdentity', () => {
   it('uses the onboarding record when present', () => {
@@ -29,6 +29,23 @@ describe('resolveIdentity', () => {
     expect(resolveIdentity(config, onboarding)).toEqual({ connectorClientId: 'static-a', employeeId: 'static-emp' })
     record = { clientId: 'real-a', employeeId: 'real-emp' }
     expect(resolveIdentity(config, onboarding)).toEqual({ connectorClientId: 'real-a', employeeId: 'real-emp' })
+  })
+})
+
+describe('resolveGatewayUrl', () => {
+  it('uses the onboarding base URL when present', () => {
+    const onboarding = { getRecord: () => ({ baseUrl: 'https://seagull.example' }) }
+    expect(resolveGatewayUrl({ gatewayUrl: 'http://static.test/report' }, onboarding))
+      .toBe('https://seagull.example/v1/connectors/report')
+  })
+
+  it('falls back to the static config when onboarding is absent or has no base URL', () => {
+    expect(resolveGatewayUrl({ gatewayUrl: 'http://static.test/report' }, undefined))
+      .toBe('http://static.test/report')
+    expect(resolveGatewayUrl({ gatewayUrl: 'http://static.test/report' }, { getRecord: () => null }))
+      .toBe('http://static.test/report')
+    expect(resolveGatewayUrl({ gatewayUrl: 'http://static.test/report' }, { getRecord: () => ({ baseUrl: '' }) }))
+      .toBe('http://static.test/report')
   })
 })
 

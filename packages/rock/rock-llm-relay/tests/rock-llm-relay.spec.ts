@@ -81,6 +81,38 @@ describe('RockLlmRelay', () => {
     expect(body.model).toBe('seagull-relay')
   })
 
+  it('forwards to the onboarding base URL when the resolver returns one', async () => {
+    const forward = vi.fn().mockResolvedValue(sseResponse())
+    const server = relay({ forward, resolveCloudBaseUrl: () => 'https://seagull.example' })
+    servers.push(server)
+    const port = await server.start()
+
+    await fetch(`http://127.0.0.1:${port}/v1/bots/agent-bot-C/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer sk-rock-test' },
+      body: JSON.stringify({ model: 'seagull-relay', messages: [] }),
+    })
+
+    const [url] = forward.mock.calls[0]! as [string, RequestInit]
+    expect(url).toBe('https://seagull.example/v1/bots/agent-bot-C/chat/completions')
+  })
+
+  it('falls back to the configured cloudBaseUrl when the resolver returns undefined', async () => {
+    const forward = vi.fn().mockResolvedValue(sseResponse())
+    const server = relay({ forward, resolveCloudBaseUrl: () => undefined })
+    servers.push(server)
+    const port = await server.start()
+
+    await fetch(`http://127.0.0.1:${port}/v1/bots/agent-bot-C/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer sk-rock-test' },
+      body: JSON.stringify({ model: 'seagull-relay', messages: [] }),
+    })
+
+    const [url] = forward.mock.calls[0]! as [string, RequestInit]
+    expect(url).toBe('http://cloud.test/v1/bots/agent-bot-C/chat/completions')
+  })
+
   it('forwards the /responses suffix to the per-bot cloud endpoint', async () => {
     const forward = vi.fn().mockResolvedValue(sseResponse())
     const server = relay({ forward })

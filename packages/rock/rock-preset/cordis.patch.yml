@@ -15,14 +15,12 @@
       name: '@ytpo-ai/rock-cloud-llm-adapter'
       config:
         providerName: seagull-cloud
-        baseUrl: ${SEAGULL_CLOUD_BASE_URL}
         apiKey: ${SEAGULL_AGENT_API_KEY}
 
     # ── 认领同步 + 工具绑定（插件② seagull-identity） ──
     - id: seagull-identity
       name: '@ytpo-ai/rock-seagull-identity'
       config:
-        gatewayUrl: ${SEAGULL_GATEWAY_URL}/v1/connectors/clients/claims
         employeeId: ${SEAGULL_EMPLOYEE_ID}
         claimFile: .rock/claims.json
         bindings:
@@ -33,7 +31,6 @@
     - id: gateway-reporter
       name: '@ytpo-ai/rock-gateway-reporter'
       config:
-        gatewayUrl: ${SEAGULL_GATEWAY_URL}/v1/connectors/report
         connectorClientId: ${ROCK_CONNECTOR_CLIENT_ID}
         employeeId: ${SEAGULL_EMPLOYEE_ID}
         bufferPath: .rock/events.jsonl

@@ -65,7 +65,7 @@ const botSchema = z.object({
 })
 
 export const Config: z<Config> = z.object({
-  gatewayUrl: z.string().min(1),
+  gatewayUrl: z.string().default(''),
   employeeId: z.string().min(1),
   claimFile: z.string().min(1),
   bindings: z.dict(z.string().min(1)).default({}),
@@ -83,7 +83,7 @@ export function apply(ctx: Context, config: Config): void {
     onReady(listener: () => void): () => void
   } | undefined
   const service = new SeagullIdentityService({
-    ...config.gatewayUrl === undefined ? {} : { gatewayUrl: config.gatewayUrl },
+    ...config.gatewayUrl === undefined || config.gatewayUrl === '' ? {} : { gatewayUrl: config.gatewayUrl },
     ...config.employeeId === undefined ? {} : { employeeId: config.employeeId },
     claimFile: config.claimFile ?? (() => (
       workspace === undefined || !workspace.isInitialized()

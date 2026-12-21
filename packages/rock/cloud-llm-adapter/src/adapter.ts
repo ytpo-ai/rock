@@ -532,6 +532,10 @@ export class CloudLlmAdapter extends LlmAdapter {
     // A relay route follows the employee's onboarding base URL at request time,
     // so the LLM call lands on the same gateway the employee connected to.
     const baseUrl = relay ? (this.config.resolveBaseUrl?.() ?? route.baseUrl) : route.baseUrl
+    // No endpoint to reach (onboarding not completed for a relay route, or a
+    // non-relay route missing its baseUrl): fail loud instead of building a
+    // relative URL that `fetch` cannot parse.
+    if (baseUrl === '') throw new LlmError(`provider "${options.provider}" has no base URL`, 'INVALID_REQUEST')
     const url = relay
       ? `${baseUrl.replace(/\/$/, '')}/v1/bots/${agentId ?? ''}${WIRE_PROTOCOL_PATH[protocol]}`
       : `${baseUrl.replace(/\/$/, '')}/v1/chat/completions`
