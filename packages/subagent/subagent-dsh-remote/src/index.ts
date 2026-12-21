@@ -13,6 +13,7 @@ import z from '@deepseek-ai/schemastery'
 import {
   assertPositiveFinite,
   assertUsableCwd,
+  executionBotIdOf,
   NO_START_CAPABILITIES,
   parentAgentOptionsForDelegation,
   type ResolvedSubagentStartRequest,
@@ -131,6 +132,13 @@ class DshRemoteProvider implements SubagentProvider {
     return [...identity.getClaims(), ...identity.getAssistants()].find(item => item.agentBotId === agentBotId)?.no
   }
 
+  /** Resolve an execution bot's bound model id from the identity service, or undefined. */
+  private resolveBotModel(agentBotId: string | undefined): string | undefined {
+    if (agentBotId === undefined || agentBotId === '') return undefined
+    const identity = this.ctx.get('seagullIdentity') as { modelOf(id: string): string } | undefined
+    return identity?.modelOf(agentBotId)
+  }
+
   async start(request: ResolvedSubagentStartRequest): Promise<SubagentRun> {
     if (request.signal.aborted) {
       throw new Error('subagent-dsh-remote: request was aborted before startup')
@@ -155,8 +163,9 @@ class DshRemoteProvider implements SubagentProvider {
       throw error instanceof DshRemoteRunFailure ? error : dshRemoteConnectFailure(error)
     }
     const parentOptions = parentAgentOptionsForDelegation(request.parent)
-    const parentNo = this.resolveBotNo(parentOptions.agentId)
-    const relayRoute = resolveRelayRoute(parentOptions.agentId, parentOptions.model, parentNo)
+    const executionBotId = executionBotIdOf(parentOptions)
+    const parentNo = this.resolveBotNo(executionBotId)
+    const relayRoute = resolveRelayRoute(executionBotId, this.resolveBotModel(executionBotId) ?? parentOptions.model, parentNo)
     // Resolve the Workspace already registered at the child cwd so the Host
     // groups the session under it instead of leaving it ungrouped. Best-effort:
     // a Host that predates this resolution, or a cwd with no Workspace, falls

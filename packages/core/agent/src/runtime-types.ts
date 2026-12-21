@@ -40,6 +40,13 @@ export interface AgentOptions {
   maxTokens?: number
   /** Optional agent identity stamped on every model request (Rock: the Seagull agent-bot id). */
   agentId?: string
+  /**
+   * Optional execution bot id forwarded to delegated child executors, decoupled
+   * from `agentId` (Rock: the thin-relay shell runs as the personal assistant,
+   * while a delegated child executor runs as this execution bot — the id its
+   * relay route and LLM usage/memory are attributed to).
+   */
+  executionBotId?: string
 }
 
 /** Options for {@link Agent.cancel}. */

@@ -317,6 +317,19 @@ export default class RockTasksController extends TypertRemoteService {
     return identity?.modelOf(botId) ?? 'seagull-relay'
   }
 
+  /**
+   * Resolve the current employee's dedicated personal assistant id from the
+   * identity service, or undefined when the employee has no claimed assistant.
+   * The thin-relay shell launches under this assistant; the execution bot stays
+   * the delegated child executor's identity.
+   */
+  private resolveAssistantId(): string | undefined {
+    const identity = this.ctx.get('seagullIdentity') as {
+      getAssistants(): readonly { agentBotId: string }[]
+    } | undefined
+    return identity?.getAssistants()[0]?.agentBotId
+  }
+
   /** Resolve the bot's owning project id and number from the identity claims. */
   private resolveBotIdentity(botId: string): { projectId?: string; no?: string } | undefined {
     const identity = this.ctx.get('seagullIdentity') as {
@@ -414,6 +427,10 @@ export default class RockTasksController extends TypertRemoteService {
     const skillBodies = await this.fetchTaskSkills(task.id)
     if (task.projectId) this.ensureTaskProjectFile(task.projectId)
     const no = this.resolveBotIdentity(botId)?.no?.trim() ?? ''
+    // The shell runs as the employee's personal assistant (or the execution bot
+    // as a fallback when no assistant is claimed); the execution bot id is
+    // carried separately so the delegated child executor keeps executing as it.
+    const shellId = this.resolveAssistantId() ?? botId
 
     this.ctx.logger.info(`rock-tasks: launchSession resolving preset ${presetId}`)
     const preset = await agentPresets.resolve(presetId)
@@ -421,12 +438,13 @@ export default class RockTasksController extends TypertRemoteService {
     await using scope = await agentPresets.acquireScope(preset.id)
     void scope
 
-    const sessionId = brandString<SessionId>(`${botId}-${randomUUID()}`)
-    const reasoning = this.resolveBotReasoning(botId)
+    const sessionId = brandString<SessionId>(`${shellId}-${randomUUID()}`)
+    const reasoning = this.resolveBotReasoning(shellId)
     const agentOptions: AgentOptions = {
       provider: 'seagull-cloud',
-      model: this.resolveBotModel(botId),
-      agentId: botId,
+      model: this.resolveBotModel(shellId),
+      agentId: shellId,
+      executionBotId: botId,
       ...reasoning === undefined || reasoning.effort === undefined
         ? {}
         : { reasoningEffort: brandString<ReasoningEffortId>(reasoning.effort) },

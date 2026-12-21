@@ -3,7 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
 import { Session, type SessionId } from '@deepseek-ai/dsh-session'
-import { resolveChildAgentOptions, resolveChildDepth } from '../src/child-agent.ts'
+import { executionBotIdOf, resolveChildAgentOptions, resolveChildDepth } from '../src/child-agent.ts'
 
 function parentAgent(): Agent {
   const id = brandString<SessionId>('parent')
@@ -104,5 +104,20 @@ describe('delegation depth limits', () => {
     expect(() => resolveChildDepth(parent, undefined)).toThrow(expect.objectContaining({
       name: 'SubagentError', code: 'INVALID_DEPTH', message: 'subagent child depth exceeds the safe-integer range',
     }))
+  })
+})
+
+describe('execution bot identity', () => {
+  it('prefers the explicit execution bot over the shell identity', () => {
+    expect(executionBotIdOf({ agentId: 'assistant-a', executionBotId: 'bot-b' })).toBe('bot-b')
+  })
+
+  it('falls back to the shell identity when no execution bot is carried', () => {
+    expect(executionBotIdOf({ agentId: 'bot-b' })).toBe('bot-b')
+    expect(executionBotIdOf({ agentId: 'bot-b', executionBotId: '' })).toBe('bot-b')
+  })
+
+  it('returns undefined when neither identity is set', () => {
+    expect(executionBotIdOf({})).toBeUndefined()
   })
 })

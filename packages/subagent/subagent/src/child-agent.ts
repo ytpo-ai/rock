@@ -119,6 +119,21 @@ export function resolveChildAgentOptions(
 }
 
 /**
+ * Resolve the agent-bot id a delegated child executor routes under. An explicit
+ * execution bot (`executionBotId`, decoupled from the shell's own `agentId`)
+ * wins; otherwise the shell's own relay identity applies. This keeps a
+ * thin-relay shell running as a personal assistant while its child executor
+ * still executes as the assigned execution bot.
+ * @param options - the delegating parent's agent options.
+ * @returns the execution agent-bot id, or undefined when neither is set.
+ */
+export function executionBotIdOf(options: AgentOptions): string | undefined {
+  const executionBotId = options.executionBotId
+  if (executionBotId !== undefined && executionBotId !== '') return executionBotId
+  return options.agentId
+}
+
+/**
  * Build the child session's durable creation metadata: the parent's workspace,
  * its direct lineage, coarse product origin, the recursion budget that must
  * survive persistence, the seed boundary that separates inherited parent

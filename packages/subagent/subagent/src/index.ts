@@ -116,6 +116,7 @@ export {
   applyChildComposition,
   captureDelegatedPolicyOverrides,
   childSessionMeta,
+  executionBotIdOf,
   parentAgentOptionsForDelegation,
   resolveChildAgentOptions,
   resolveChildDepth,

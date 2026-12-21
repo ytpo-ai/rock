@@ -17,6 +17,7 @@ import {
   assertPositiveFinite,
   NO_START_CAPABILITIES,
   assertUsableCwd,
+  executionBotIdOf,
   parentAgentOptionsForDelegation,
   type ResolvedSubagentStartRequest,
   type SubagentCapabilities,
@@ -175,10 +176,13 @@ class CodexProvider implements SubagentProvider {
     // deploy-written relay model and provider together, falling back to this
     // instance's static model when the parent has none. Overriding the model
     // without also naming the provider would make Codex resolve its default
-    // `openai` provider instead of the deploy-written relay provider.
+    // `openai` provider instead of the deploy-written relay provider. An
+    // explicit execution bot (`executionBotId`) overrides the shell's own
+    // identity so the child still routes under the execution bot.
     const parentOptions = parentAgentOptionsForDelegation(request.parent)
-    const model = resolveCodexModel(this.config.model, parentOptions.model)
-    const modelProvider = resolveCodexModelProvider(parentOptions.agentId, this.resolveBotNo(parentOptions.agentId))
+    const executionBotId = executionBotIdOf(parentOptions)
+    const model = resolveCodexModel(this.config.model, this.resolveBotModel(executionBotId) ?? parentOptions.model)
+    const modelProvider = resolveCodexModelProvider(executionBotId, this.resolveBotNo(executionBotId))
     const env = {
       ...this.config.env,
       [PARENT_SESSION_ID_ENV]: String(request.parent.session.id),
@@ -226,6 +230,13 @@ class CodexProvider implements SubagentProvider {
     } | undefined
     if (identity === undefined) return undefined
     return [...identity.getClaims(), ...identity.getAssistants()].find(item => item.agentBotId === agentBotId)?.no
+  }
+
+  /** Resolve an execution bot's bound model id from the identity service, or undefined. */
+  private resolveBotModel(agentBotId: string | undefined): string | undefined {
+    if (agentBotId === undefined || agentBotId === '') return undefined
+    const identity = this.ctx.get('seagullIdentity') as { modelOf(id: string): string } | undefined
+    return identity?.modelOf(agentBotId)
   }
 }
 

@@ -16,6 +16,7 @@ import z from '@deepseek-ai/schemastery'
 import {
   assertPositiveFinite,
   assertUsableCwd,
+  executionBotIdOf,
   NO_START_CAPABILITIES,
   parentAgentOptionsForDelegation,
   type ResolvedSubagentStartRequest,
@@ -145,16 +146,16 @@ class OpencodeProvider implements SubagentProvider {
   }
 
   /**
-   * Resolve the per-run OpenCode agent id. A parent that carries a Seagull
-   * agent-bot identity (`agentOptions.agentId`, the Rock relay identity) wins:
-   * the child session selects the per-bot relay agent the deploy flow wrote.
-   * Otherwise the instance's static `agent` config applies.
+   * Resolve the per-run OpenCode agent id. A parent that carries an execution
+   * bot identity (`executionBotId`, else its own `agentId`) wins: the child
+   * session selects the per-bot relay agent the deploy flow wrote. Otherwise
+   * the instance's static `agent` config applies.
    * @param request - the resolved subagent start request.
    * @returns the OpenCode agent id, or undefined to let OpenCode use its default.
    */
   private resolveAgent(request: ResolvedSubagentStartRequest): string | undefined {
-    const parentAgentId = parentAgentOptionsForDelegation(request.parent).agentId
-    return resolveRelayAgent(this.config.agent, parentAgentId, this.resolveBotNo(parentAgentId))
+    const executionBotId = executionBotIdOf(parentAgentOptionsForDelegation(request.parent))
+    return resolveRelayAgent(this.config.agent, executionBotId, this.resolveBotNo(executionBotId))
   }
 
   /** Resolve a parent agent bot's 工号 (e.g. B0004) from the identity service, or undefined. */

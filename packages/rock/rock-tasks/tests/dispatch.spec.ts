@@ -28,18 +28,21 @@ function urlOf(input: RequestInfo | URL): string {
 }
 
 async function mountController(options: {
-  claims: ReadonlyArray<{ agentBotId: string; no?: string; projectId?: string }>
+  claims: ReadonlyArray<{ agentBotId: string; no?: string; projectId?: string; model?: string }>
+  assistants?: ReadonlyArray<{ agentBotId: string; no?: string; model?: string }>
   projectAuth: Record<string, { enabled: boolean; botAuthKey?: string }>
   task: TaskJson
 }): Promise<{
   controller: RockTasksController
   root: string
   followups: unknown[]
+  creates: Array<{ sessionId: string; agentOptions: Record<string, unknown> }>
   fetchMock: ReturnType<typeof vi.fn>
 }> {
   const root = await mkdtemp(join(tmpdir(), 'rock-tasks-dispatch-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const followups: unknown[] = []
+  const creates: Array<{ sessionId: string; agentOptions: Record<string, unknown> }> = []
   const task = options.task
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = urlOf(input)
@@ -75,9 +78,12 @@ async function mountController(options: {
   })
   ctx.provide('seagullIdentity', {
     getClaims: () => options.claims,
-    getAssistants: () => [],
+    getAssistants: () => options.assistants ?? [],
     toolBindingOf: () => 'codex',
-    modelOf: () => 'seagull-relay',
+    modelOf: (id: string) => {
+      const model = [...options.claims, ...(options.assistants ?? [])].find(item => item.agentBotId === id)?.model
+      return model ?? 'seagull-relay'
+    },
     reasoningOf: () => undefined,
   })
   ctx.provide('rockProjects', {
@@ -90,14 +96,17 @@ async function mountController(options: {
     mount: async () => {},
   })
   ctx.provide('agents', {
-    create: async () => ({ agent: { followup: (message: unknown) => { followups.push(message) } } }),
+    create: async (createOptions: { sessionId: string; agentOptions: Record<string, unknown> }) => {
+      creates.push({ sessionId: createOptions.sessionId, agentOptions: createOptions.agentOptions })
+      return { agent: { followup: (message: unknown) => { followups.push(message) } } }
+    },
   })
   await ctx.plugin(RockTasksController, {
     tasksUrl: 'http://gateway.test/v1/connectors/gateway/tasks',
     employeeId: 'employee-a',
     indexPath: join(root, '.rock', 'archive-index.json'),
   })
-  return { controller: ctx.rockTasks, root, followups, fetchMock }
+  return { controller: ctx.rockTasks, root, followups, creates, fetchMock }
 }
 
 describe('RockTasksController project dispatch', () => {
@@ -158,5 +167,42 @@ describe('RockTasksController project dispatch', () => {
     expect(prompt).not.toContain('SEAGULL-BOT-AUTH')
     expect(prompt).not.toContain('projectToken')
     expect(await readFile(join(root, 'projects', 'proj-a', '.seagull', 'tasks', 'task-1.jsonl'), 'utf8')).toContain('task.definition')
+  })
+
+  it('launches the shell under the personal assistant while the child executes as the bot', async () => {
+    const { controller, creates } = await mountController({
+      claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a', model: 'bot-model' }],
+      assistants: [{ agentBotId: 'assistant-a', no: 'B9001', model: 'assistant-model' }],
+      projectAuth: { 'proj-a': { enabled: true, botAuthKey: 'sk-proj-key' } },
+      task: projectTask,
+    })
+    await expect(controller.runTask('task-1', 'bot-project')).resolves.toMatchObject({ id: 'task-1' })
+
+    expect(creates).toHaveLength(1)
+    const created = creates[0]!
+    expect(created.sessionId).toContain('assistant-a')
+    expect(created.agentOptions).toMatchObject({
+      agentId: 'assistant-a',
+      executionBotId: 'bot-project',
+      model: 'assistant-model',
+    })
+  })
+
+  it('falls back to the execution bot as the shell when no assistant is claimed', async () => {
+    const { controller, creates } = await mountController({
+      claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a', model: 'bot-model' }],
+      projectAuth: { 'proj-a': { enabled: true, botAuthKey: 'sk-proj-key' } },
+      task: projectTask,
+    })
+    await expect(controller.runTask('task-1', 'bot-project')).resolves.toMatchObject({ id: 'task-1' })
+
+    expect(creates).toHaveLength(1)
+    const created = creates[0]!
+    expect(created.sessionId).toContain('bot-project')
+    expect(created.agentOptions).toMatchObject({
+      agentId: 'bot-project',
+      executionBotId: 'bot-project',
+      model: 'bot-model',
+    })
   })
 })
