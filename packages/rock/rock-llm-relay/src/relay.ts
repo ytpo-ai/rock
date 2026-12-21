@@ -285,7 +285,7 @@ export class RockLlmRelay {
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (req.method !== 'POST') {
+    if (req.method !== 'POST' && req.method !== 'GET') {
       this.writeJson(res, 405, { error: { message: 'method not allowed' } })
       return
     }
@@ -298,6 +298,10 @@ export class RockLlmRelay {
       this.writeJson(res, 404, { error: { message: 'not found' } })
       return
     }
+    if (req.method === 'GET' && route.pathSuffix !== '/mcp') {
+      this.writeJson(res, 405, { error: { message: 'method not allowed' } })
+      return
+    }
     const resolvedAgentBotId = this.resolveAgentBotId(route.agentBotId)
     if (resolvedAgentBotId === undefined) {
       this.writeJson(res, 404, { error: { message: 'unknown bot' } })
@@ -306,7 +310,11 @@ export class RockLlmRelay {
     route.agentBotId = resolvedAgentBotId
     const startedAt = new Date().toISOString()
     if (route.pathSuffix === '/mcp') {
-      await this.handleMcp(req, res, route, startedAt)
+      if (req.method === 'GET') {
+        await this.handleMcpGet(req, res, route, startedAt)
+      } else {
+        await this.handleMcp(req, res, route, startedAt)
+      }
       return
     }
     try {
@@ -580,8 +588,15 @@ export class RockLlmRelay {
     })
   }
 
-  /** Forward one MCP JSON-RPC request verbatim to the cloud MCP endpoint. */
-  private async forwardMcp(route: RelayRoute, rawBody: string): Promise<Response> {
+  /**
+   * Forward one MCP request to the cloud MCP endpoint. POST carries a JSON-RPC
+   * body; GET opens the streamable-http SSE channel and carries no body.
+   */
+  private async forwardMcp(
+    route: RelayRoute,
+    rawBody?: string,
+    method: 'POST' | 'GET' = 'POST',
+  ): Promise<Response> {
     // Mirror the LLM path's base URL resolution: the onboarding base URL is
     // resolved at request time and falls back to the configured `cloudBaseUrl`.
     // An unresolved value would otherwise build a relative `/api/v1/mcp` URL
@@ -590,7 +605,7 @@ export class RockLlmRelay {
     if (baseUrl === '') throw new Error('no cloud base URL: complete onboarding first')
     const url = `${baseUrl.replace(/\/$/, '')}/api/v1/mcp`
     const headers = new Headers()
-    headers.set('content-type', 'application/json')
+    if (method === 'POST') headers.set('content-type', 'application/json')
     headers.set(PROVENANCE_HEADERS.agentBotId, route.agentBotId)
     headers.set(PROVENANCE_HEADERS.connectorClientId, this.options.connectorClientId)
     headers.set(PROVENANCE_HEADERS.relayed, 'true')
@@ -601,7 +616,32 @@ export class RockLlmRelay {
     if (connectorKey !== undefined && connectorKey !== '') headers.set('authorization', `Bearer ${connectorKey}`)
 
     const doForward = this.options.forward ?? ((target: string, init: RequestInit) => fetch(target, init))
-    return doForward(url, { method: 'POST', headers, body: rawBody })
+    if (method === 'GET') return doForward(url, { method, headers })
+    return doForward(url, { method, headers, body: rawBody ?? '' })
+  }
+
+  /**
+   * Handle one `/mcp` GET request: open the cloud streamable-http SSE channel
+   * and pipe its event stream back to the caller without buffering.
+   */
+  private async handleMcpGet(
+    req: IncomingMessage,
+    res: ServerResponse,
+    route: RelayRoute,
+    startedAt: string,
+  ): Promise<void> {
+    const info: RelayModelInfo = { messageCount: 0, messageTexts: [], mappedBody: '' }
+    const sessionIds = this.sessionIds(req)
+    let upstream: Response
+    try {
+      upstream = await this.forwardMcp(route, undefined, 'GET')
+    } catch (error) {
+      this.record(route, info, sessionIds, startedAt, undefined, diagnosticOf(error))
+      this.writeJson(res, 502, { error: { message: diagnosticOf(error) } })
+      return
+    }
+    this.record(route, info, sessionIds, startedAt, upstream.status)
+    await this.pipeResponse(res, upstream)
   }
 
   /**
@@ -837,6 +877,8 @@ export class RockLlmRelay {
     res.statusCode = upstream.status
     const contentType = upstream.headers.get('content-type')
     if (contentType !== null) res.setHeader('content-type', contentType)
+    const cacheControl = upstream.headers.get('cache-control')
+    if (cacheControl !== null) res.setHeader('cache-control', cacheControl)
     res.flushHeaders()
     if (upstream.body === null) {
       res.end()

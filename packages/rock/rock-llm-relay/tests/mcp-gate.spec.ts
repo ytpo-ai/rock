@@ -48,6 +48,26 @@ function toolsListResponse(): Response {
   })
 }
 
+function controllableSseResponse(): {
+  response: Response
+  send: (text: string) => void
+  close: () => void
+} {
+  const encoder = new TextEncoder()
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined
+  const stream = new ReadableStream<Uint8Array>({
+    start(source) { controller = source },
+  })
+  return {
+    response: new Response(stream, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' },
+    }),
+    send: (text) => { controller?.enqueue(encoder.encode(text)) },
+    close: () => { controller?.close() },
+  }
+}
+
 describe('RockLlmRelay MCP gate', () => {
   const servers: RockLlmRelay[] = []
 
@@ -191,6 +211,91 @@ describe('RockLlmRelay MCP gate', () => {
     expect(forward).toHaveBeenCalledTimes(1)
     const [url] = forward.mock.calls[0]! as [string, RequestInit]
     expect(url).toBe('http://cloud.test/api/v1/mcp')
+  })
+
+  it('streams an MCP GET SSE response from the cloud endpoint', async () => {
+    const sse = controllableSseResponse()
+    const { server, forward, onForward } = makeRelay()
+    forward.mockResolvedValue(sse.response)
+    const port = await server.start()
+
+    const response = await fetch(`http://127.0.0.1:${port}/v1/bots/bot-project/mcp`, {
+      method: 'GET',
+      headers: { authorization: 'Bearer sk-rock-test', accept: 'text/event-stream' },
+    })
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('text/event-stream')
+    expect(response.headers.get('cache-control')).toBe('no-cache')
+    expect(forward).toHaveBeenCalledTimes(1)
+    const [url, init] = forward.mock.calls[0]! as [string, RequestInit]
+    expect(url).toBe('http://cloud.test/api/v1/mcp')
+    expect(init.method).toBe('GET')
+    expect(init.body).toBeUndefined()
+    const headers = init.headers as Headers
+    expect(headers.get('content-type')).toBeNull()
+    expect(headers.get('x-seagull-agent-bot-id')).toBe('bot-project')
+    expect(headers.get('x-seagull-connector-client-id')).toBe('rock-a')
+    expect(headers.get('x-seagull-relayed')).toBe('true')
+    expect(headers.get('x-rock-llm-source')).toBe('llm-relay')
+    expect(headers.get('authorization')).toBe('Bearer sk-connector-test')
+
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    sse.send('event: message\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n')
+    const first = await reader.read()
+    expect(first.done).toBe(false)
+    expect(decoder.decode(first.value)).toContain('notifications/tools/list_changed')
+
+    sse.send(': ping\n\n')
+    const second = await reader.read()
+    expect(second.done).toBe(false)
+    expect(decoder.decode(second.value)).toBe(': ping\n\n')
+
+    sse.close()
+    const end = await reader.read()
+    expect(end.done).toBe(true)
+    const log = onForward.mock.calls[0]![0] as { pathSuffix: string; status: number }
+    expect(log.pathSuffix).toBe('/mcp')
+    expect(log.status).toBe(200)
+  })
+
+  it('requires the relay key for an MCP GET request', async () => {
+    const { server, forward } = makeRelay()
+    const port = await server.start()
+
+    const response = await fetch(`http://127.0.0.1:${port}/v1/bots/bot-project/mcp`, { method: 'GET' })
+
+    expect(response.status).toBe(401)
+    expect(forward).not.toHaveBeenCalled()
+  })
+
+  it('rejects GET on non-MCP paths', async () => {
+    const { server, forward } = makeRelay()
+    const port = await server.start()
+
+    const response = await fetch(`http://127.0.0.1:${port}/v1/bots/bot-project/chat/completions`, {
+      method: 'GET',
+      headers: { authorization: 'Bearer sk-rock-test' },
+    })
+
+    expect(response.status).toBe(405)
+    expect(forward).not.toHaveBeenCalled()
+  })
+
+  it('reports an MCP GET upstream failure', async () => {
+    const { server, forward, onForward } = makeRelay()
+    forward.mockRejectedValue(new Error('sse upstream down'))
+    const port = await server.start()
+
+    const response = await fetch(`http://127.0.0.1:${port}/v1/bots/bot-project/mcp`, {
+      method: 'GET',
+      headers: { authorization: 'Bearer sk-rock-test' },
+    })
+
+    expect(response.status).toBe(502)
+    const log = onForward.mock.calls[0]![0] as { error?: string }
+    expect(log.error).toBe('sse upstream down')
   })
 
   it('forwards MCP to the onboarding base URL when the resolver returns one', async () => {
