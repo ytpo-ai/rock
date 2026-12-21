@@ -582,7 +582,13 @@ export class RockLlmRelay {
 
   /** Forward one MCP JSON-RPC request verbatim to the cloud MCP endpoint. */
   private async forwardMcp(route: RelayRoute, rawBody: string): Promise<Response> {
-    const url = `${this.options.cloudBaseUrl.replace(/\/$/, '')}/api/v1/mcp`
+    // Mirror the LLM path's base URL resolution: the onboarding base URL is
+    // resolved at request time and falls back to the configured `cloudBaseUrl`.
+    // An unresolved value would otherwise build a relative `/api/v1/mcp` URL
+    // that `fetch` cannot parse.
+    const baseUrl = this.options.resolveCloudBaseUrl?.() ?? this.options.cloudBaseUrl
+    if (baseUrl === '') throw new Error('no cloud base URL: complete onboarding first')
+    const url = `${baseUrl.replace(/\/$/, '')}/api/v1/mcp`
     const headers = new Headers()
     headers.set('content-type', 'application/json')
     headers.set(PROVENANCE_HEADERS.agentBotId, route.agentBotId)

@@ -193,6 +193,35 @@ describe('RockLlmRelay MCP gate', () => {
     expect(url).toBe('http://cloud.test/api/v1/mcp')
   })
 
+  it('forwards MCP to the onboarding base URL when the resolver returns one', async () => {
+    const { server, forward } = makeRelay({
+      resolveCloudBaseUrl: () => 'https://seagull.example',
+    })
+    const port = await server.start()
+
+    const response = await postMcp(port, 'bot-project', 'initialize', { protocolVersion: '2024-11-05' })
+
+    expect(response.status).toBe(200)
+    expect(forward).toHaveBeenCalledTimes(1)
+    const [url] = forward.mock.calls[0]! as [string, RequestInit]
+    expect(url).toBe('https://seagull.example/api/v1/mcp')
+  })
+
+  it('fails loud when no MCP base URL resolves instead of building a relative URL', async () => {
+    const { server, forward } = makeRelay({
+      cloudBaseUrl: '',
+      resolveCloudBaseUrl: () => undefined,
+    })
+    const port = await server.start()
+
+    const response = await postMcp(port, 'bot-project', 'initialize', { protocolVersion: '2024-11-05' })
+
+    expect(response.status).toBe(502)
+    expect(forward).not.toHaveBeenCalled()
+    const body = await response.json() as { error: { message: string } }
+    expect(body.error.message).toBe('no cloud base URL: complete onboarding first')
+  })
+
   it('resolves a 工号 route key to the agent bot id for MCP forwarding', async () => {
     const { server, forward } = makeRelay({
       resolveAgentBotId: routeKey => routeKey === BOT_NO ? 'bot-project' : routeKey,
