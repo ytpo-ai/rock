@@ -11,6 +11,7 @@ import type { StateDotState, TagTone } from '@deepseek-ai/dsh-client-ui-primitiv
 import type { TaskBot, TaskSummary, TaskWorkRecord } from '@ytpo-ai/rock-tasks/types'
 import type { RockTasksKey } from './locales.ts'
 import { STATUS_ORDER, statusLabel } from './status.ts'
+import { botSelectionBlock } from '../project-token.ts'
 import css from './rock-tasks.module.css'
 
 /** Host operations injected into the Cordis-free task panel. */
@@ -466,7 +467,6 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
   const [collapsedColumns, setCollapsedColumns] = useState<Record<string, boolean>>({})
   const [runTarget, setRunTarget] = useState<TaskSummary | null>(null)
   const [selectedBot, setSelectedBot] = useState('')
-  const [botMenu, setBotMenu] = useState(false)
   const [running, setRunning] = useState(false)
   const [acting, setActing] = useState(false)
   const [detailTarget, setDetailTarget] = useState<TaskSummary | null>(null)
@@ -688,8 +688,6 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
     setColumnLimits(prev => ({ ...prev, [key]: (prev[key] ?? 20) + 20 }))
   }
 
-  const currentBot = runTarget !== null ? bots.find(bot => bot.id === selectedBot) : undefined
-
   const typeItems = [
     { id: 'requirement', label: t('type.requirement') },
     { id: 'task', label: t('type.task') },
@@ -901,6 +899,8 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
           title={t('run.title')}
           description={t('run.description')}
           closeLabel={t('run.cancel')}
+          className={css.runModal ?? ''}
+          contentClassName={css.runModalContent ?? ''}
           footer={(
             <>
               <Button variant="ghost" disabled={running} onClick={() => { setRunTarget(null) }}>{t('run.cancel')}</Button>
@@ -915,31 +915,42 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
                 {t('run.current')}: {botName(runTarget.executorId)}
               </div>
             )}
-            <div className={css.runField}>
-              <span className={css.runLabel}>{t('run.bot')}</span>
-              {bots.length === 0 ? (
-                <p className={css.noBot}>{t('run.noBot')}</p>
-              ) : (
-                <Menu
-                  open={botMenu}
-                  portal
-                  anchor={(
-                    <Button size="sm" variant="outline" onClick={() => { setBotMenu(!botMenu) }}>
-                      {currentBot === undefined ? t('run.select') : currentBot.name}
-                    </Button>
-                  )}
-                  items={bots.map(bot => bot.toolType === undefined
-                    ? { id: bot.id, label: `${bot.name} · ${t('run.unbound')}`, disabled: true }
-                    : { id: bot.id, label: bot.name })}
-                  selectedId={selectedBot}
-                  onSelect={(id) => { setSelectedBot(id); setBotMenu(false) }}
-                  onClose={() => { setBotMenu(false) }}
-                />
-              )}
-              {currentBot !== undefined && (currentBot.toolType === undefined
-                ? <Tag tone="neutral">{t('run.unbound')}</Tag>
-                : <Tag tone="info">{toolTypeLabel(currentBot.toolType)}</Tag>)}
-            </div>
+            {bots.length === 0 ? (
+              <p className={css.noBot}>{t('run.noBot')}</p>
+            ) : (
+              <ul className={css.botList} role="listbox" aria-label={t('run.bot')}>
+                {bots.map((bot) => {
+                  const reason = botSelectionBlock(bot, runTarget.projectId)
+                  const selected = selectedBot === bot.id
+                  const rowClass = selected
+                    ? `${css.botRow} ${css.botRowSelected}`
+                    : reason !== undefined ? `${css.botRow} ${css.botRowDisabled}` : css.botRow
+                  return (
+                    <li key={bot.id}>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        disabled={reason !== undefined}
+                        className={rowClass}
+                        onClick={() => { setSelectedBot(bot.id) }}
+                      >
+                        <span className={css.botRowIdentity}>{bot.name}-{bot.no ?? bot.id}</span>
+                        {bot.toolType !== undefined && <Tag tone="info">{toolTypeLabel(bot.toolType)}</Tag>}
+                        {bot.model !== undefined && bot.model !== '' && (
+                          <span className={css.botRowModel}>{bot.model}</span>
+                        )}
+                        {reason !== undefined && (
+                          <Tag tone={reason === 'unbound' ? 'neutral' : 'warning'} className={css.botRowBlock}>
+                            {reason === 'unbound' ? t('run.reason.unbound') : t('run.reason.otherProject')}
+                          </Tag>
+                        )}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </div>
         </Modal>
       )}

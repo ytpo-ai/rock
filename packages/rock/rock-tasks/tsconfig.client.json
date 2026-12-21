@@ -7,6 +7,7 @@
   "include": [
     "src/client",
     "src/types.ts",
+    "src/project-token.ts",
     "src/css-modules.d.ts"
   ],
   "references": [

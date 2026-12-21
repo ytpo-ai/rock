@@ -25,13 +25,15 @@ import { createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { projectsFrom, taskFrom, tasksFrom } from './tasks.ts'
 import { presetForToolType } from '@ytpo-ai/rock-bot-manager'
+import type { BotRow } from '@ytpo-ai/rock-bot-manager'
 import { TaskArchiveStore } from './work-records.ts'
 import type { ArchivedTaskSummary, RockOverview, TaskBot, TaskSummary, TaskWorkRecord } from './types.ts'
 import { foldOverview, type OverviewAdapterLog } from './overview.ts'
 import { botMayRunTask } from './project-token.ts'
 
 export type * from './types.ts'
-export { botMayRunTask } from './project-token.ts'
+export { botMayRunTask, botSelectionBlock } from './project-token.ts'
+export type { BotSelectionBlock } from './project-token.ts'
 
 /** Skill body fetched from the cloud for prompt/runtime injection. */
 interface TaskSkillBody {
@@ -139,17 +141,12 @@ export default class RockTasksController extends TypertRemoteService {
   @Remote
   async listBots(): Promise<TaskBot[]> {
     const bots = this.ctx.get('rockBots') as {
-      listBotsUnified(): Promise<Array<{ id: string; name: string; source: string; tool?: { toolType: string } }>>
+      listBotsUnified(): Promise<BotRow[]>
     } | undefined
     if (bots === undefined) return []
     try {
       const rows = await bots.listBotsUnified()
-      return rows.map(row => ({
-        id: row.id,
-        name: row.name,
-        ...row.tool === undefined ? {} : { toolType: row.tool.toolType },
-        source: row.source,
-      }))
+      return rows.map(botRowToTaskBot)
     } catch (error) {
       this.ctx.logger.warn(`rock-tasks: listBots failed: ${messageOf(error)}`)
       return []
@@ -657,6 +654,28 @@ function messageOf(error: unknown): string {
 /** Escape a skill slug for safe embedding in XML attribute context. */
 function escapeAttr(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
+}
+
+/**
+ * Project one unified bot row into the employee-visible `TaskBot` shape: the
+ * execute dialog shows the bot's number (falling back to its id), its owning
+ * project, and a model display name (`llm.modelName ?? llm.model ?? modelId`).
+ * @param row - one `rock-bot-manager` unified bot row.
+ * @returns the projected task bot.
+ */
+export function botRowToTaskBot(row: BotRow): TaskBot {
+  const model = row.llm?.modelName ?? row.llm?.model ?? row.modelId
+  return {
+    id: row.id,
+    name: row.name,
+    ...(row.no === undefined || row.no === '' ? {} : { no: row.no }),
+    ...(row.tool === undefined ? {} : { toolType: row.tool.toolType }),
+    source: row.source,
+    ...(row.projectId === undefined || row.projectId === '' ? {} : { projectId: row.projectId }),
+    ...(row.projectName === undefined || row.projectName === '' ? {} : { projectName: row.projectName }),
+    ...(model === undefined || model === '' ? {} : { model }),
+    ...(row.modelId === undefined || row.modelId === '' ? {} : { modelId: row.modelId }),
+  }
 }
 
 declare module '@deepseek-ai/cordis' {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { projectsFrom, taskFrom, tasksFrom } from '../src/tasks.ts'
 import { foldOverview, startOfDayShanghai, startOfMonthShanghai, startOfWeekShanghai } from '../src/overview.ts'
+import { botRowToTaskBot } from '../src/index.ts'
 
 describe('tasksFrom', () => {
   it('projects the gateway envelope body and drops malformed rows', () => {
@@ -136,5 +137,47 @@ describe('foldOverview', () => {
     expect(result.counts).toEqual({ bots: 0, projects: 0, executing: 0, pendingReview: 0 })
     expect(result.totals.month).toEqual({ tasks: 0, tokens: 0, accepted: 0, assigned: 0 })
     expect(result.byBot).toEqual([])
+  })
+})
+
+describe('botRowToTaskBot', () => {
+  const base = {
+    id: 'bot-1',
+    name: 'Coder',
+    source: 'claimed' as const,
+    canRebind: true,
+    canDelete: false,
+    active: false,
+  }
+
+  it('projects the stable fields and omits absent optional fields', () => {
+    expect(botRowToTaskBot(base)).toEqual({ id: 'bot-1', name: 'Coder', source: 'claimed' })
+  })
+
+  it('projects no, toolType, project, and model from a full cloud row', () => {
+    expect(botRowToTaskBot({
+      ...base,
+      no: 'B0005',
+      llm: { provider: 'rock', model: 'gpt-5', modelName: 'GPT-5' },
+      modelId: 'gpt-5',
+      tool: { toolType: 'codex' },
+      projectId: 'proj-a',
+      projectName: 'Project A',
+    })).toEqual({
+      id: 'bot-1',
+      name: 'Coder',
+      no: 'B0005',
+      toolType: 'codex',
+      source: 'claimed',
+      projectId: 'proj-a',
+      projectName: 'Project A',
+      model: 'GPT-5',
+      modelId: 'gpt-5',
+    })
+  })
+
+  it('falls model back to llm.model then modelId', () => {
+    expect(botRowToTaskBot({ ...base, llm: { provider: 'rock', model: 'gpt-4' } }).model).toBe('gpt-4')
+    expect(botRowToTaskBot({ ...base, modelId: 'gpt-5' }).model).toBe('gpt-5')
   })
 })

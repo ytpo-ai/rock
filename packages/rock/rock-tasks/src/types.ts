@@ -56,10 +56,20 @@ export interface TaskBot {
   id: string
   /** Human-readable display name. */
   name: string
+  /** bot 工号（如 B0005）；cloud bots only, absent for local bots. */
+  no?: string
   /** Execution backend the bot delegates to; absent when the bot is unbound. */
   toolType?: string
   /** Bot source: `claimed` / `assistant` / `local`. */
   source: string
+  /** Owning project id; absent for a global (project-less) bot. */
+  projectId?: string
+  /** Resolved project display name; absent for global bots. */
+  projectName?: string
+  /** Model display name (`llm.modelName ?? llm.model ?? modelId`). */
+  model?: string
+  /** Raw model id bound on Seagull (cloud bots only). */
+  modelId?: string
 }
 
 /** Record kind captured into one task archive file. */
