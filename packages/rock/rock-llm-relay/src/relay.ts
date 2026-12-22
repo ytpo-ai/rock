@@ -1174,7 +1174,7 @@ function firstUserText(body: Record<string, unknown>): string | undefined {
   return undefined
 }
 
-/** One normalized tool_use block extracted from an assistant message. */
+/** One normalized tool call extracted from an assistant message or Responses item. */
 interface AssistantToolUse {
   id: string
   name: string
@@ -1182,12 +1182,46 @@ interface AssistantToolUse {
 }
 
 /**
- * Extract the first tool_use block of the first assistant message across
- * chat-completions / responses / anthropic bodies. Tool_use blocks are replayed
- * in subsequent requests (their id links the tool_result), unlike assistant text
- * which is often empty when the assistant only calls tools.
+ * Extract the first tool call from an OpenAI chat-completions assistant message.
+ * @param record - one chat-completions message.
+ * @returns the normalized tool call, or `undefined` when the message has none.
+ */
+function chatToolCallOf(record: Record<string, unknown>): AssistantToolUse | undefined {
+  const toolCalls = record.tool_calls
+  if (!Array.isArray(toolCalls)) return undefined
+  for (const toolCall of toolCalls) {
+    if (typeof toolCall !== 'object' || toolCall === null) continue
+    const call = toolCall as Record<string, unknown>
+    const fn = call.function
+    if (typeof fn !== 'object' || fn === null) continue
+    const func = fn as Record<string, unknown>
+    return {
+      id: typeof call.id === 'string' ? call.id : '',
+      name: typeof func.name === 'string' ? func.name : '',
+      input: parseToolArguments(func.arguments),
+    }
+  }
+  return undefined
+}
+
+/** Parse a JSON-string tool argument payload while leaving malformed or non-string values intact. */
+function parseToolArguments(value: unknown): unknown {
+  if (typeof value !== 'string') return value
+  try {
+    return JSON.parse(value) as unknown
+  } catch {
+    return value
+  }
+}
+
+/**
+ * Extract the first tool call from the conversation across chat-completions
+ * (`assistant.tool_calls`), responses (`input[].function_call`), and Anthropic
+ * (`assistant.content[].tool_use`) bodies. Tool calls are replayed in subsequent
+ * requests (their ids link tool results), unlike assistant text which is often
+ * empty when the assistant only calls tools.
  * @param body - the parsed request body.
- * @returns the normalized first tool_use block, or `undefined` when there is none.
+ * @returns the normalized first tool call, or `undefined` when there is none.
  */
 function firstAssistantToolUse(body: Record<string, unknown>): AssistantToolUse | undefined {
   const items: unknown[] = []
@@ -1196,7 +1230,18 @@ function firstAssistantToolUse(body: Record<string, unknown>): AssistantToolUse 
   for (const item of items) {
     if (typeof item !== 'object' || item === null) continue
     const record = item as Record<string, unknown>
+    if (record.type === 'function_call') {
+      return {
+        id: typeof record.call_id === 'string'
+          ? record.call_id
+          : typeof record.id === 'string' ? record.id : '',
+        name: typeof record.name === 'string' ? record.name : '',
+        input: parseToolArguments(record.arguments),
+      }
+    }
     if (record.role !== 'assistant') continue
+    const chatToolCall = chatToolCallOf(record)
+    if (chatToolCall !== undefined) return chatToolCall
     const content = record.content
     if (!Array.isArray(content)) continue
     for (const part of content) {
@@ -1213,7 +1258,7 @@ function firstAssistantToolUse(body: Record<string, unknown>): AssistantToolUse 
   return undefined
 }
 
-/** sha256 of the first assistant tool_use block, or `undefined` when the request has no tool call yet. */
+/** sha256 of the first assistant tool call, or `undefined` when the request has no tool call yet. */
 function toolUseHashOf(body: Record<string, unknown>): string | undefined {
   const toolUse = firstAssistantToolUse(body)
   if (toolUse === undefined) return undefined

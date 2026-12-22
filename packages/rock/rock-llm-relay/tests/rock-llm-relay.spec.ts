@@ -523,6 +523,110 @@ describe('RockLlmRelay', () => {
     expect(ids[2]).toBe(ids[0])
   })
 
+  it('matches by the first responses function_call when the message count drops', async () => {
+    const onForward = vi.fn()
+    const forward = vi.fn().mockResolvedValue(sseResponse())
+    const server = relay({ forward, onForward })
+    servers.push(server)
+    const port = await server.start()
+
+    const bodies = [
+      JSON.stringify({ model: 'seagull-relay', input: [{ type: 'message', role: 'user', content: 'same task' }] }),
+      JSON.stringify({
+        model: 'seagull-relay',
+        input: [
+          { type: 'message', role: 'user', content: 'same task' },
+          { type: 'function_call', call_id: 'call_A', name: 'skill', arguments: '{"id":"bot-x"}' },
+          { type: 'function_call_output', call_id: 'call_A', output: 'ok' },
+          { type: 'function_call', call_id: 'call_B', name: 'read', arguments: '{"path":"/x"}' },
+        ],
+      }),
+      // Compaction drops the message count, but the first function_call is unchanged.
+      JSON.stringify({
+        model: 'seagull-relay',
+        input: [
+          { type: 'message', role: 'user', content: 'same task' },
+          { type: 'function_call', call_id: 'call_A', name: 'skill', arguments: '{"id":"bot-x"}' },
+          { type: 'message', role: 'user', content: 'summary' },
+        ],
+      }),
+    ]
+    for (const body of bodies) {
+      await fetch(`http://127.0.0.1:${port}/v1/bots/agent-bot-C/responses`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer sk-rock-test' },
+        body,
+      })
+    }
+
+    const logs = onForward.mock.calls.map(call => call[0] as RelayForwardLog)
+    expect(logs[0]!.rockSessionId).toMatch(DERIVED_ID)
+    expect(logs[1]!.rockSessionId).toBe(logs[0]!.rockSessionId)
+    expect(logs[2]!.rockSessionId).toBe(logs[0]!.rockSessionId)
+    expect(logs[1]!.toolUseHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(logs[2]!.toolUseHash).toBe(logs[1]!.toolUseHash)
+  })
+
+  it('matches by the first chat-completions tool_calls entry when the message count drops', async () => {
+    const onForward = vi.fn()
+    const forward = vi.fn().mockResolvedValue(sseResponse())
+    const server = relay({ forward, onForward })
+    servers.push(server)
+    const port = await server.start()
+
+    const bodies = [
+      JSON.stringify({ model: 'seagull-relay', messages: [{ role: 'user', content: 'same task' }] }),
+      JSON.stringify({
+        model: 'seagull-relay',
+        messages: [
+          { role: 'user', content: 'same task' },
+          {
+            role: 'assistant',
+            content: null,
+            tool_calls: [{
+              id: 'call_A',
+              type: 'function',
+              function: { name: 'skill', arguments: '{"id":"bot-x"}' },
+            }],
+          },
+          { role: 'tool', tool_call_id: 'call_A', content: 'ok' },
+          { role: 'user', content: 'more' },
+        ],
+      }),
+      // Compaction drops the message count, but the first tool_calls entry is unchanged.
+      JSON.stringify({
+        model: 'seagull-relay',
+        messages: [
+          { role: 'user', content: 'same task' },
+          {
+            role: 'assistant',
+            content: null,
+            tool_calls: [{
+              id: 'call_A',
+              type: 'function',
+              function: { name: 'skill', arguments: '{"id":"bot-x"}' },
+            }],
+          },
+          { role: 'user', content: 'summary' },
+        ],
+      }),
+    ]
+    for (const body of bodies) {
+      await fetch(`http://127.0.0.1:${port}/v1/bots/agent-bot-C/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer sk-rock-test' },
+        body,
+      })
+    }
+
+    const logs = onForward.mock.calls.map(call => call[0] as RelayForwardLog)
+    expect(logs[0]!.rockSessionId).toMatch(DERIVED_ID)
+    expect(logs[1]!.rockSessionId).toBe(logs[0]!.rockSessionId)
+    expect(logs[2]!.rockSessionId).toBe(logs[0]!.rockSessionId)
+    expect(logs[1]!.toolUseHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(logs[2]!.toolUseHash).toBe(logs[1]!.toolUseHash)
+  })
+
   it('records the first assistant tool use hash in the forward log', async () => {
     const onForward = vi.fn()
     const forward = vi.fn().mockResolvedValue(sseResponse())

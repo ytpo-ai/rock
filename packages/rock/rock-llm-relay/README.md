@@ -61,7 +61,7 @@ Rock ConnectorClient 的 LLM 内网转发端点（D-034）。外部工具（Code
 - **会话头透传**：入站 `x-rock-session-id`（Rock/DSH 会话 id）/ `x-session-id` / `x-conversation-id`（外部工具会话 id）原样转发到云端，供 Seagull 按会话归并 LLM 调用。
 - **请求指纹兜底**：执行器未携带任何会话头时，relay 用「首条 user message + 请求模型」的 sha256 作为会话指纹，派生会话 id（`rock-relay-{UUID}`）并缓存「指纹 → 会话 id」，转发时注入 `x-rock-session-id`。同一会话的首条 message/模型不变 → hash 稳定 → 云端 `llm_logs` 可按会话归并。
 - **上下文字段优先**：若请求上下文带有 `[x-rock-session-id=<id>]` 且该 id 的 session-info 属于路由 bot 与其项目，relay 直接沿用该会话 id（位于请求头与指纹派生之前），避免上下文压缩更换首条消息后派生新会话。
-- **首条工具调用二级匹配**：请求历史里带了首条 assistant 的 `tool_use` 后，relay 把该 tool_use 块（`id`/`name`/`input`）序列化后 sha256 做二级 key，按「首条消息+模型 hash + 首条工具调用 hash」匹配；tool_use 的 `id` 是随机的，两个同输入会话几乎不会相同，所以有工具调用后不再依赖消息数。
+- **首条工具调用二级匹配**：请求历史里带了首条工具调用后，relay 把调用（`id`/`name`/`input`）序列化后 sha256 做二级 key，按「首条消息+模型 hash + 首条工具调用 hash」匹配；提取覆盖三种协议：Anthropic `content[].tool_use`、OpenAI responses `input[].function_call`（`call_id`，`arguments` 解析为 input）、chat-completions `assistant.tool_calls[]`。工具调用 id 是随机的，两个同输入会话几乎不会相同，所以有工具调用后不再依赖消息数。
 - **新会话判别（尚无工具调用时）**：会话还没有工具调用时，按水位 = 最近请求消息数 + 响应新增的 assistant 消息（relay 不解析响应，按 1 条估算）；消息数低于水位说明相同输入起了新会话，`generation + 1` 换新 id。限制：上下文压缩导致消息数回落时会被误判为新会话（有首条工具调用后由工具调用 hash 兜住）。
 - **模型强制**：无论入站请求体里的 `model` 是什么，转发前都替换为 `seagull-relay`，使 Seagull 始终按 bot 绑定模型路由，忽略外部工具传入的模型（不触发 `allowOverride`）。
 
