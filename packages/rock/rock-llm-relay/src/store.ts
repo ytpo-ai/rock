@@ -89,7 +89,13 @@ export class RelayStore {
    * registration, and vice versa).
    */
   registerSessionAuth(token: string, entry: SessionAuthEntry): void {
-    if (this.sessionAuth.has(token)) return
+    const existing = this.sessionAuth.get(token)
+    if (existing !== undefined) {
+      if (existing.rockSessionId === undefined && entry.rockSessionId !== undefined) {
+        existing.rockSessionId = entry.rockSessionId
+      }
+      return
+    }
     this.sessionAuth.set(token, entry)
     if (this.sessionAuth.size > MAX_SESSION_AUTH_ENTRIES) {
       const oldest = this.sessionAuth.keys().next().value
@@ -245,6 +251,7 @@ function parseSessionAuthEntry(value: unknown): SessionAuthEntry | undefined {
   const tokenFrom = record.tokenFrom === 'messages' ? 'messages' : 'mcp'
   return {
     sessionId,
+    ...(typeof record.rockSessionId === 'string' ? { rockSessionId: record.rockSessionId } : {}),
     botNo,
     projectId,
     createTs: record.createTs,

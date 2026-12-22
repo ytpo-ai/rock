@@ -12,6 +12,7 @@ const SESSION_ID = 'session-agent-1'
 const SCOPES: Record<string, ProjectBotScope> = {
   'bot-project': { projectId: PROJECT, no: BOT_NO },
   'bot-global': { no: BOT_NO },
+  'bot-other': { projectId: 'proj-b', no: 'B0006' },
 }
 
 const AUTH: Record<string, ProjectAuth> = {
@@ -111,6 +112,34 @@ describe('RockLlmRelay MCP gate', () => {
     return postMcp(port, agentBotId, 'tools/call', { name: 'seagull_register_bot_session', arguments: { botSessionAuth: token } })
   }
 
+  function postLlm(
+    port: number,
+    agentBotId: string,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ): Promise<Response> {
+    return fetch(`http://127.0.0.1:${port}/v1/bots/${agentBotId}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer sk-rock-test',
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    })
+  }
+
+  function registrationText(body: unknown): string {
+    const result = (body as { result: { content: Array<{ text: string }> } }).result
+    return result.content.map(content => content.text).join('\n')
+  }
+
+  function sessionMarker(text: string): string {
+    const match = /\[x-rock-session-id=([^\s\]]+)\]/.exec(text)
+    if (match?.[1] === undefined) throw new Error(`no session marker in: ${text}`)
+    return match[1]
+  }
+
   it('registers a verified token via the register tool and writes the auth table', async () => {
     const { server, store, forward } = makeRelay()
     const port = await server.start()
@@ -119,13 +148,93 @@ describe('RockLlmRelay MCP gate', () => {
     const response = await register(port, 'bot-project', token)
 
     expect(response.status).toBe(200)
+    const text = registrationText(await response.json())
+    const rockSessionId = sessionMarker(text)
+    expect(text).toContain(token)
+    expect(text).toContain('压缩上下文时必须原样保留')
     expect(store.lookupSessionAuth(token)).toMatchObject({
       sessionId: SESSION_ID,
       botNo: BOT_NO,
       projectId: PROJECT,
       tokenFrom: 'mcp',
+      rockSessionId,
+    })
+    expect(store.lookupSessionInfo(rockSessionId)).toMatchObject({
+      sessionId: SESSION_ID,
+      botNo: BOT_NO,
+      projectId: PROJECT,
+      isProjectAuthValidated: true,
     })
     expect(forward).not.toHaveBeenCalled()
+  })
+
+  it('reuses the rock session already created by an LLM scan when registering later', async () => {
+    const { server, store } = makeRelay()
+    const port = await server.start()
+    const token = marker()
+
+    const scanned = await postLlm(
+      port,
+      'bot-project',
+      { model: 'seagull-relay', messages: [{ role: 'user', content: token }] },
+      { 'x-rock-session-id': 'rock-scan-1' },
+    )
+    expect(scanned.status).toBe(200)
+
+    const response = await register(port, 'bot-project', token)
+    const text = registrationText(await response.json())
+    expect(sessionMarker(text)).toBe('rock-scan-1')
+    expect(store.lookupSessionAuth(token)?.rockSessionId).toBe('rock-scan-1')
+  })
+
+  it('continues from the context session marker after a fingerprint change', async () => {
+    const { server, forward, onForward } = makeRelay()
+    const port = await server.start()
+    const token = marker()
+    const registered = await register(port, 'bot-project', token)
+    const rockSessionId = sessionMarker(registrationText(await registered.json()))
+
+    const compacted = await postLlm(
+      port,
+      'bot-project',
+      {
+        model: 'seagull-relay',
+        messages: [{
+          role: 'user',
+          content: `compact summary of earlier work\n[x-rock-session-id=${rockSessionId}]`,
+        }],
+      },
+    )
+
+    expect(compacted.status).toBe(200)
+    const [, init] = forward.mock.calls[0]! as [string, RequestInit]
+    const headers = init.headers as Headers
+    expect(headers.get('x-rock-session-id')).toBe(rockSessionId)
+    expect(headers.get('x-seagull-project-id')).toBe(PROJECT)
+    expect(headers.get('x-session-id')).toBe(SESSION_ID)
+    expect((onForward.mock.calls[0]![0] as { rockSessionId?: string }).rockSessionId).toBe(rockSessionId)
+  })
+
+  it('ignores a context session marker belonging to another bot', async () => {
+    const { server, forward, onForward } = makeRelay()
+    const port = await server.start()
+    const token = marker()
+    const registered = await register(port, 'bot-project', token)
+    const rockSessionId = sessionMarker(registrationText(await registered.json()))
+
+    const response = await postLlm(
+      port,
+      'bot-other',
+      {
+        model: 'seagull-relay',
+        messages: [{ role: 'user', content: `[x-rock-session-id=${rockSessionId}]` }],
+      },
+    )
+
+    expect(response.status).toBe(401)
+    expect((await response.json() as { error: { code: string } }).error.code).toBe('project_token_required')
+    expect(forward).not.toHaveBeenCalled()
+    expect((onForward.mock.calls[0]![0] as { rockSessionId?: string }).rockSessionId).not.toBe(rockSessionId)
   })
 
   it('registers a global bot token verified against the default key', async () => {

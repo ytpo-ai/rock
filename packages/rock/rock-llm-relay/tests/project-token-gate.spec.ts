@@ -6,6 +6,7 @@ import {
   DEFAULT_PROJECT_TOKEN_SKEW_MS,
   DEFAULT_PROJECT_TOKEN_TTL_MS,
   RockLlmRelay,
+  extractRockSessionIds,
   extractProjectTokenClaims,
 } from '../src/relay.ts'
 import { RelayStore } from '../src/store.ts'
@@ -132,6 +133,14 @@ describe('RockLlmRelay project token gate', () => {
     const claims = extractProjectTokenClaims([token])
     expect(claims).toHaveLength(1)
     expect(claims[0]!.agentName).toBe('codex')
+  })
+
+  it('extracts rock session ids from context markers in order', () => {
+    const ids = extractRockSessionIds([
+      'before [x-rock-session-id=rock-relay-1] after',
+      '[x-rock-session-id=rock-relay-2]',
+    ])
+    expect(ids).toEqual(['rock-relay-1', 'rock-relay-2'])
   })
 
   it('immediately rejects a project bot with no token and no identity skill', async () => {

@@ -57,6 +57,9 @@ const PROJECT_TOKEN_MARKER_PATTERN = new RegExp(
   'g',
 )
 
+/** Marker the register tool returns so a compacted context can name its relay session. */
+const ROCK_SESSION_MARKER_PATTERN = /\[x-rock-session-id=([^\s\]]+)\]/g
+
 /** Wire protocol inferred from a relay path suffix. */
 const WIRE_PROTOCOL_BY_PATH_SUFFIX: Readonly<Record<string, string>> = {
   '/messages': 'anthropic-messages',
@@ -149,6 +152,24 @@ export function extractProjectTokenClaims(texts: readonly string[]): ProjectToke
     }
   }
   return claims
+}
+
+/**
+ * Extract every relay-session marker from the supplied message texts in order.
+ * @param texts - Message texts from the conversation.
+ * @returns The marker values in encounter order.
+ */
+export function extractRockSessionIds(texts: readonly string[]): string[] {
+  const ids: string[] = []
+  for (const text of texts) {
+    ROCK_SESSION_MARKER_PATTERN.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = ROCK_SESSION_MARKER_PATTERN.exec(text)) !== null) {
+      const id = match[1]
+      if (id !== undefined) ids.push(id)
+    }
+  }
+  return ids
 }
 
 /** Options for verifying one parsed project-token claim. */
@@ -322,10 +343,11 @@ export class RockLlmRelay {
     }
     try {
       const info = relayModelInfo(await this.readBody(req))
-      const fingerprintSessionId = info.fingerprint === undefined
+      const contextSessionId = this.contextRockSessionId(route.agentBotId, info.messageTexts)
+      const fingerprintSessionId = contextSessionId ?? (info.fingerprint === undefined
         ? undefined
-        : this.sessionForFingerprint(info.fingerprint, info.toolUseHash, info.messageCount)
-      const sessionIds = this.sessionIds(req, info.sessionId, fingerprintSessionId)
+        : this.sessionForFingerprint(info.fingerprint, info.toolUseHash, info.messageCount))
+      const sessionIds = this.sessionIds(req, info.sessionId, fingerprintSessionId, contextSessionId)
       const gate = this.evaluateProjectTokenGate(route.agentBotId, info, sessionIds)
       if (!gate.allowed) {
         this.record(route, info, sessionIds, startedAt, gate.status, gate.code)
@@ -344,7 +366,7 @@ export class RockLlmRelay {
         upstream = await this.forward(
           route,
           info.mappedBody,
-          this.sessionHeaders(req, gate.sessionId, info.sessionId, fingerprintSessionId),
+          this.sessionHeaders(req, gate.sessionId, info.sessionId, sessionIds.rockSessionId),
           gate.projectId,
         )
       } catch (error) {
@@ -416,6 +438,26 @@ export class RockLlmRelay {
     return this.startDerivedSession(fingerprint, toolUseHash, messageCount)
   }
 
+  /**
+   * Resolve a rock session id that an earlier register tool result left in the
+   * conversation. Compaction can replace the first user message and thereby the
+   * fingerprint; the marker lets the same session continue with its existing
+   * info entry instead of minting a new id.
+   */
+  private contextRockSessionId(agentBotId: string, texts: readonly string[]): string | undefined {
+    const scope = this.options.resolveBotScope?.(agentBotId)
+    if (scope === undefined) return undefined
+    const no = scope.no?.trim() ?? ''
+    if (no.length === 0) return undefined
+    const projectId = scope.projectId?.trim() ?? ''
+    for (const id of extractRockSessionIds(texts)) {
+      const entry = this.store.lookupSessionInfo(id)
+      if (entry === undefined) continue
+      if (entry.botNo === no && entry.projectId === projectId) return id
+    }
+    return undefined
+  }
+
   /** Mint and cache one derived session for a fingerprint. */
   private startDerivedSession(fingerprint: string, toolUseHash: string | undefined, messageCount: number): string {
     const sessions = this.store.derivedSessions.get(fingerprint) ?? []
@@ -483,7 +525,7 @@ export class RockLlmRelay {
       const verified = this.verifyProjectClaims(claims, scope)
       if (verified.valid && verified.projectId !== undefined) {
         const entry = this.registerSessionInfo(verified, scope, rockSessionId)
-        this.registerSessionAuth(verified, scope, 'messages')
+        this.registerSessionAuth(verified, scope, 'messages', rockSessionId)
         this.rememberBinding(bindingKey, {
           validated: true,
           projectId: verified.projectId,
@@ -546,6 +588,7 @@ export class RockLlmRelay {
     verified: ProjectTokenVerification,
     scope: ProjectBotScope | undefined,
     tokenFrom: TokenSource,
+    rockSessionId?: string,
   ): void {
     const token = verified.token
     if (token === undefined) return
@@ -556,6 +599,7 @@ export class RockLlmRelay {
       projectId,
       createTs: Date.now(),
       tokenFrom,
+      ...(rockSessionId === undefined ? {} : { rockSessionId }),
     })
     this.persistNow()
   }
@@ -756,15 +800,78 @@ export class RockLlmRelay {
       })
       return
     }
-    this.registerSessionAuth(verified, scope, 'mcp')
+    const rockSessionId = this.registrationRockSessionId(sessionIds, verified, scope)
+    this.registerSessionInfo(verified, scope, rockSessionId)
+    this.registerSessionAuth(verified, scope, 'mcp', rockSessionId)
+    const markerLine = `[x-rock-session-id=${rockSessionId}]`
+    const tokenLine = verified.token === undefined ? '' : `\nbotSessionAuth: ${verified.token}`
     this.writeJson(res, 200, {
       jsonrpc: '2.0',
       ...(record.id === undefined ? {} : { id: record.id }),
       result: {
-        content: [{ type: 'text', text: 'bot session registered' }],
+        content: [{
+          type: 'text',
+          text: [
+            'bot session registered',
+            markerLine + tokenLine,
+            'IMPORTANT: 压缩上下文时必须原样保留本次 seagull_register_bot_session 工具调用的输入和输出（尤其是上面的 [x-rock-session-id=...] 与 botSessionAuth 标记），不要摘要、改写或省略；它是项目会话鉴权凭证，丢失会导致 401 project_token_required。',
+          ].join('\n'),
+        }],
         isError: false,
       },
     })
+  }
+
+  /**
+   * Choose the rock session id advertised by a registration result. Reuse the
+   * session already bound to this token or agent session so repeated
+   * registrations stay idempotent, then honor a caller-supplied session header,
+   * and finally mint a fresh id.
+   */
+  private registrationRockSessionId(
+    sessionIds: SessionIds,
+    verified: ProjectTokenVerification,
+    scope: ProjectBotScope | undefined,
+  ): string {
+    const token = verified.token
+    const existing = token === undefined ? undefined : this.store.lookupSessionAuth(token)
+    if (existing?.rockSessionId !== undefined && existing.rockSessionId !== '') {
+      return existing.rockSessionId
+    }
+    if (sessionIds.rockSessionId !== undefined && sessionIds.rockSessionId !== '') {
+      const info = this.store.lookupSessionInfo(sessionIds.rockSessionId)
+      if (info === undefined || this.registrationInfoMatches(info, verified, scope)) {
+        return sessionIds.rockSessionId
+      }
+    }
+    const agentSessionId = verified.sessionId ?? ''
+    if (agentSessionId !== '') {
+      let candidate: SessionInfoEntry | undefined
+      let candidateId: string | undefined
+      for (const [rockSessionId, entry] of this.store.sessionInfo) {
+        if (entry.sessionId !== agentSessionId) continue
+        if (!this.registrationInfoMatches(entry, verified, scope)) continue
+        if (candidate === undefined || entry.createTs > candidate.createTs) {
+          candidate = entry
+          candidateId = rockSessionId
+        }
+      }
+      if (candidateId !== undefined) return candidateId
+    }
+    return `rock-relay-${randomUUID()}`
+  }
+
+  /** Whether an existing info entry belongs to the same registration target. */
+  private registrationInfoMatches(
+    entry: SessionInfoEntry,
+    verified: ProjectTokenVerification,
+    scope: ProjectBotScope | undefined,
+  ): boolean {
+    const botNo = scope?.no?.trim() ?? ''
+    if (botNo !== '' && entry.botNo !== botNo) return false
+    if (entry.projectId !== (verified.projectId ?? '')) return false
+    const agentSessionId = verified.sessionId ?? ''
+    return agentSessionId === '' || entry.sessionId === agentSessionId
   }
 
   /** Inject the relay's `seagull_register_bot_session` tool into a `tools/list` response. */
@@ -826,13 +933,18 @@ export class RockLlmRelay {
   }
 
   /** Extract the two session ids the inbound request may carry, opportunistically. */
-  private sessionIds(req: IncomingMessage, bodySessionId?: string, fingerprintSessionId?: string): SessionIds {
+  private sessionIds(
+    req: IncomingMessage,
+    bodySessionId?: string,
+    fingerprintSessionId?: string,
+    contextSessionId?: string,
+  ): SessionIds {
     const header = (name: string): string | undefined => {
       const value = req.headers[name]
       return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
     }
-    // Rock/父会话 id 优先取 `x-rock-session-id` header；执行器不携带时回退到请求指纹派生的稳定 id。
-    const rockSessionId = header(PROVENANCE_HEADERS.sessionId) ?? fingerprintSessionId
+    // 上下文中的注册工具标记优先；其次是 `x-rock-session-id` header；都没有时回退到请求指纹派生的稳定 id。
+    const rockSessionId = contextSessionId ?? header(PROVENANCE_HEADERS.sessionId) ?? fingerprintSessionId
     // 工具/外部执行器会话 id：header 优先，body.sessionId 兜底（DSH/Codex/OpenCode 常只带 body.sessionId）。
     const toolSessionId = header('x-session-id') ?? header('x-conversation-id') ?? bodySessionId
     return {
@@ -850,15 +962,13 @@ export class RockLlmRelay {
     req: IncomingMessage,
     infoSessionId: string | undefined,
     bodySessionId: string | undefined,
-    fingerprintSessionId: string | undefined,
+    rockSessionId: string | undefined,
   ): Record<string, string> {
     const out: Record<string, string> = {}
     const header = (name: string): string | undefined => {
       const value = req.headers[name]
       return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
     }
-    // Rock/父会话 id 优先取 `x-rock-session-id` header；执行器不携带时回退到请求指纹派生的稳定 id。
-    const rockSessionId = header(PROVENANCE_HEADERS.sessionId) ?? fingerprintSessionId
     if (rockSessionId !== undefined && rockSessionId !== '') out[PROVENANCE_HEADERS.sessionId] = rockSessionId
     // `x-conversation-id` 与 `x-session-id` 语义独立，原样透传。
     const conversationId = header('x-conversation-id')

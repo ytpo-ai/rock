@@ -49,7 +49,7 @@ describe('RelayStore', () => {
   it('persists and reloads derived sessions, registered tokens, and session info', async () => {
     const { store, dir } = await makeStore()
     store.derivedSessions.set('fp-1', [{ sessionId: 'rock-relay-1', maxMessageCount: 2, createdAt: Date.now() }])
-    store.registerSessionAuth('token-1', entry())
+    store.registerSessionAuth('token-1', entry({ rockSessionId: 'rock-1' }))
     store.registerSessionInfo('rock-1', infoEntry())
     await store.persist()
 
@@ -61,6 +61,7 @@ describe('RelayStore', () => {
     await reloaded.load()
     expect(reloaded.derivedSessions.get('fp-1')).toHaveLength(1)
     expect(reloaded.lookupSessionAuth('token-1')?.sessionId).toBe('session-agent-1')
+    expect(reloaded.lookupSessionAuth('token-1')?.rockSessionId).toBe('rock-1')
     expect(reloaded.lookupSessionInfo('rock-1')).toMatchObject({
       sessionId: 'session-agent-1',
       projectId: 'proj-a',
@@ -89,6 +90,16 @@ describe('RelayStore', () => {
     store.registerSessionAuth('token-1', entry({ tokenFrom: 'mcp' }))
     store.registerSessionAuth('token-1', entry({ tokenFrom: 'messages' }))
     expect(store.lookupSessionAuth('token-1')?.tokenFrom).toBe('mcp')
+  })
+
+  it('attaches a rock session id to a token first discovered by the message scan', () => {
+    const store = new RelayStore()
+    store.registerSessionAuth('token-1', entry({ tokenFrom: 'messages' }))
+    store.registerSessionAuth('token-1', entry({ tokenFrom: 'mcp', rockSessionId: 'rock-1' }))
+    expect(store.lookupSessionAuth('token-1')).toMatchObject({
+      tokenFrom: 'messages',
+      rockSessionId: 'rock-1',
+    })
   })
 
   it('defaults the discovery source to mcp for legacy entries without tokenFrom', async () => {

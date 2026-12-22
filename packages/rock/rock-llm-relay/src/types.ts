@@ -149,6 +149,8 @@ export type TokenSource = 'mcp' | 'messages'
 export interface SessionAuthEntry {
   /** The agent session id bound into the token (empty when the token omitted `--session-id`). */
   sessionId: string
+  /** Rock/relay session id bound by the register tool; absent on entries written by older relays. */
+  rockSessionId?: string
   /** Bot number (工号) the token was issued for. */
   botNo: string
   /** Project the token was issued for; empty for a global bot. */
