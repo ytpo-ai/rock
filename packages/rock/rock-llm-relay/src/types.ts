@@ -134,8 +134,8 @@ export interface SessionBinding {
 export interface DerivedSession {
   /** Derived session id (`rock-relay-<uuid>`). */
   sessionId: string
-  /** sha256 of the first assistant reply; set once a session has a reply. */
-  replyHash?: string
+  /** sha256 of the first assistant tool_use block; set once a session has a tool call. */
+  toolUseHash?: string
   /** Highest message count observed for the session; the next-generation watermark. */
   maxMessageCount: number
   /** Epoch-millisecond timestamp of first derivation. */
@@ -199,8 +199,8 @@ export interface RelayForwardLog {
   requestModel?: string
   /** Number of messages/input items the inbound request carried; distinguishes a new same-input session. */
   messageCount?: number
-  /** sha256 of the first assistant reply present in the request; the secondary session key once a reply exists. */
-  replyHash?: string
+  /** sha256 of the first assistant tool_use block; the secondary session key once a tool call exists. */
+  toolUseHash?: string
   /** The model id the relay stamps onto the forwarded body (`seagull-relay`). */
   mappedModel: string
   /** The bot's bound model resolved from the seat claim, when available. */

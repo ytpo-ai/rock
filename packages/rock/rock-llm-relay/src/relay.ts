@@ -324,7 +324,7 @@ export class RockLlmRelay {
       const info = relayModelInfo(await this.readBody(req))
       const fingerprintSessionId = info.fingerprint === undefined
         ? undefined
-        : this.sessionForFingerprint(info.fingerprint, info.replyHash, info.messageCount)
+        : this.sessionForFingerprint(info.fingerprint, info.toolUseHash, info.messageCount)
       const sessionIds = this.sessionIds(req, info.sessionId, fingerprintSessionId)
       const gate = this.evaluateProjectTokenGate(route.agentBotId, info, sessionIds)
       if (!gate.allowed) {
@@ -383,45 +383,45 @@ export class RockLlmRelay {
 
   /**
    * Resolve the derived session id for a request. Once a session carries its
-   * first assistant reply, match by (fingerprint, replyHash): that reply is
-   * probabilistic, so two identical openings rarely share it. Before any reply
-   * exists, fall back to the message-count watermark.
+   * first assistant tool call, match by (fingerprint, toolUseHash): that call
+   * carries a random id, so two identical openings rarely share it. Before any
+   * tool call exists, fall back to the message-count watermark.
    * @param fingerprint - sha256 of the first user message plus the request model.
-   * @param replyHash - sha256 of the first assistant reply, when the request carries one.
+   * @param toolUseHash - sha256 of the first assistant tool_use block, when the request carries one.
    * @param messageCount - number of messages/input items in this request.
    * @returns the derived session id for this request.
    */
-  private sessionForFingerprint(fingerprint: string, replyHash: string | undefined, messageCount: number): string {
+  private sessionForFingerprint(fingerprint: string, toolUseHash: string | undefined, messageCount: number): string {
     const sessions = this.store.derivedSessions.get(fingerprint)
-    if (replyHash !== undefined && sessions !== undefined) {
-      const matched = sessions.find(session => session.replyHash === replyHash)
+    if (toolUseHash !== undefined && sessions !== undefined) {
+      const matched = sessions.find(session => session.toolUseHash === toolUseHash)
       if (matched !== undefined) {
         matched.maxMessageCount = messageCount + RESPONSE_MESSAGE_ESTIMATE
         return matched.sessionId
       }
-      const pending = [...sessions].reverse().find(session => session.replyHash === undefined)
+      const pending = [...sessions].reverse().find(session => session.toolUseHash === undefined)
       if (pending !== undefined) {
-        pending.replyHash = replyHash
+        pending.toolUseHash = toolUseHash
         pending.maxMessageCount = messageCount + RESPONSE_MESSAGE_ESTIMATE
         return pending.sessionId
       }
     }
-    if (replyHash === undefined) {
+    if (toolUseHash === undefined) {
       const latest = sessions?.[sessions.length - 1]
       if (latest !== undefined && messageCount >= latest.maxMessageCount) {
         latest.maxMessageCount = messageCount + RESPONSE_MESSAGE_ESTIMATE
         return latest.sessionId
       }
     }
-    return this.startDerivedSession(fingerprint, replyHash, messageCount)
+    return this.startDerivedSession(fingerprint, toolUseHash, messageCount)
   }
 
   /** Mint and cache one derived session for a fingerprint. */
-  private startDerivedSession(fingerprint: string, replyHash: string | undefined, messageCount: number): string {
+  private startDerivedSession(fingerprint: string, toolUseHash: string | undefined, messageCount: number): string {
     const sessions = this.store.derivedSessions.get(fingerprint) ?? []
     const session: DerivedSession = {
       sessionId: `rock-relay-${randomUUID()}`,
-      ...(replyHash === undefined ? {} : { replyHash }),
+      ...(toolUseHash === undefined ? {} : { toolUseHash }),
       maxMessageCount: messageCount + RESPONSE_MESSAGE_ESTIMATE,
       createdAt: Date.now(),
     }
@@ -889,7 +889,7 @@ export class RockLlmRelay {
       ...(sessionIds.rockSessionId === undefined ? {} : { rockSessionId: sessionIds.rockSessionId }),
       ...(sessionIds.toolSessionId === undefined ? {} : { toolSessionId: sessionIds.toolSessionId }),
       ...(info.requestModel === undefined ? {} : { requestModel: info.requestModel }),
-      ...(info.replyHash === undefined ? {} : { replyHash: info.replyHash }),
+      ...(info.toolUseHash === undefined ? {} : { toolUseHash: info.toolUseHash }),
       mappedModel: RELAY_MODEL,
       messageCount: info.messageCount,
       ...(status === undefined ? {} : { status }),
@@ -947,8 +947,8 @@ interface RelayModelInfo {
   sessionId?: string
   /** 首条 user message + 请求模型的 sha256 指纹。 */
   fingerprint?: string
-  /** 首条 assistant 回复的 sha256；会话有回复后用它做二级匹配。 */
-  replyHash?: string
+  /** 首条 assistant tool_use 的序列化 sha256；会话有工具调用后用它做二级匹配（不再依赖消息数水位）。 */
+  toolUseHash?: string
   /** 请求携带的消息/输入条目数。 */
   messageCount: number
   /** Ordered message texts (system + conversation items) scanned by the project token gate. */
@@ -1060,14 +1060,22 @@ function firstUserText(body: Record<string, unknown>): string | undefined {
   return undefined
 }
 
+/** One normalized tool_use block extracted from an assistant message. */
+interface AssistantToolUse {
+  id: string
+  name: string
+  input: unknown
+}
+
 /**
- * Extract the first assistant message text (the LLM's first reply). A session's
- * later requests carry that reply in their history, so the relay can hash it
- * from the request instead of parsing the streamed response.
+ * Extract the first tool_use block of the first assistant message across
+ * chat-completions / responses / anthropic bodies. Tool_use blocks are replayed
+ * in subsequent requests (their id links the tool_result), unlike assistant text
+ * which is often empty when the assistant only calls tools.
  * @param body - the parsed request body.
- * @returns the trimmed first assistant text, or `undefined` when there is none.
+ * @returns the normalized first tool_use block, or `undefined` when there is none.
  */
-function firstAssistantText(body: Record<string, unknown>): string | undefined {
+function firstAssistantToolUse(body: Record<string, unknown>): AssistantToolUse | undefined {
   const items: unknown[] = []
   if (Array.isArray(body.messages)) items.push(...(body.messages as unknown[]))
   if (Array.isArray(body.input)) items.push(...(body.input as unknown[]))
@@ -1075,17 +1083,28 @@ function firstAssistantText(body: Record<string, unknown>): string | undefined {
     if (typeof item !== 'object' || item === null) continue
     const record = item as Record<string, unknown>
     if (record.role !== 'assistant') continue
-    const text = textOfContent(record.content)
-    if (text !== undefined && text.trim() !== '') return text.trim()
+    const content = record.content
+    if (!Array.isArray(content)) continue
+    for (const part of content) {
+      if (typeof part !== 'object' || part === null) continue
+      const p = part as Record<string, unknown>
+      if (p.type !== 'tool_use') continue
+      return {
+        id: typeof p.id === 'string' ? p.id : '',
+        name: typeof p.name === 'string' ? p.name : '',
+        input: p.input,
+      }
+    }
   }
   return undefined
 }
 
-/** sha256 of the first assistant reply, or `undefined` when the request has no reply yet. */
-function replyHashOf(body: Record<string, unknown>): string | undefined {
-  const text = firstAssistantText(body)
-  if (text === undefined) return undefined
-  return createHash('sha256').update(text).digest('hex')
+/** sha256 of the first assistant tool_use block, or `undefined` when the request has no tool call yet. */
+function toolUseHashOf(body: Record<string, unknown>): string | undefined {
+  const toolUse = firstAssistantToolUse(body)
+  if (toolUse === undefined) return undefined
+  const canonical = JSON.stringify({ id: toolUse.id, name: toolUse.name, input: toolUse.input })
+  return createHash('sha256').update(canonical).digest('hex')
 }
 
 /**
@@ -1125,14 +1144,14 @@ function relayModelInfo(body: string): RelayModelInfo {
   const requestModel = typeof record.model === 'string' ? record.model : undefined
   const sessionId = typeof record.sessionId === 'string' ? record.sessionId : undefined
   const fingerprint = fingerprintOf(record, requestModel)
-  const replyHash = replyHashOf(record)
+  const toolUseHash = toolUseHashOf(record)
   const messageCount = messageCountOf(record)
   record.model = RELAY_MODEL
   return {
     ...(requestModel === undefined ? {} : { requestModel }),
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(fingerprint === undefined ? {} : { fingerprint }),
-    ...(replyHash === undefined ? {} : { replyHash }),
+    ...(toolUseHash === undefined ? {} : { toolUseHash }),
     messageCount,
     messageTexts: messageTextsOf(record),
     mappedBody: JSON.stringify(parsed),

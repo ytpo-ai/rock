@@ -480,7 +480,7 @@ describe('RockLlmRelay', () => {
     expect(ids[0]).not.toBe(ids[1])
   })
 
-  it('matches by the first assistant reply even when the message count drops', async () => {
+  it('matches by the first assistant tool call even when the message count drops', async () => {
     const onForward = vi.fn()
     const forward = vi.fn().mockResolvedValue(sseResponse())
     const server = relay({ forward, onForward })
@@ -493,18 +493,18 @@ describe('RockLlmRelay', () => {
         model: 'seagull-relay',
         messages: [
           { role: 'user', content: 'same task' },
-          { role: 'assistant', content: 'answer-A' },
+          { role: 'assistant', content: [{ type: 'tool_use', id: 'call_A', name: 'skill', input: { id: 'bot-x' } }] },
           { role: 'user', content: 'more' },
-          { role: 'assistant', content: 'answer-B' },
+          { role: 'assistant', content: [{ type: 'tool_use', id: 'call_B', name: 'read', input: { path: '/x' } }] },
           { role: 'user', content: 'more' },
         ],
       }),
-      // Compaction drops the message count, but the first assistant reply is unchanged.
+      // Compaction drops the message count, but the first assistant tool call is unchanged.
       JSON.stringify({
         model: 'seagull-relay',
         messages: [
           { role: 'user', content: 'same task' },
-          { role: 'assistant', content: 'answer-A' },
+          { role: 'assistant', content: [{ type: 'tool_use', id: 'call_A', name: 'skill', input: { id: 'bot-x' } }] },
           { role: 'user', content: 'summary' },
         ],
       }),
@@ -523,7 +523,7 @@ describe('RockLlmRelay', () => {
     expect(ids[2]).toBe(ids[0])
   })
 
-  it('records the first assistant reply hash in the forward log', async () => {
+  it('records the first assistant tool use hash in the forward log', async () => {
     const onForward = vi.fn()
     const forward = vi.fn().mockResolvedValue(sseResponse())
     const server = relay({ forward, onForward })
@@ -537,14 +537,14 @@ describe('RockLlmRelay', () => {
         model: 'seagull-relay',
         messages: [
           { role: 'user', content: 'same task' },
-          { role: 'assistant', content: 'the first answer' },
+          { role: 'assistant', content: [{ type: 'tool_use', id: 'call_1', name: 'read', input: { path: '/a' } }] },
           { role: 'user', content: 'more' },
         ],
       }),
     })
 
     const log = onForward.mock.calls[0]![0] as RelayForwardLog
-    expect(log.replyHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(log.toolUseHash).toMatch(/^[0-9a-f]{64}$/)
   })
 })
 

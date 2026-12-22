@@ -225,7 +225,7 @@ function parseDerivedSession(value: unknown): DerivedSession | undefined {
   if (typeof record.createdAt !== 'number') return undefined
   return {
     sessionId,
-    ...(typeof record.replyHash === 'string' ? { replyHash: record.replyHash } : {}),
+    ...(typeof record.toolUseHash === 'string' ? { toolUseHash: record.toolUseHash } : {}),
     maxMessageCount: record.maxMessageCount,
     createdAt: record.createdAt,
   }
