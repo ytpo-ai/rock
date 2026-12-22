@@ -8,20 +8,20 @@
 
 ```bash
 cd <项目工作目录>            # 任意子目录也可以，会向上查找
-seagull-bot-token --bot B0005                 # 不绑定会话
-seagull-bot-token --bot B0005 --agent-name dsh --session-id <agentSessionId>   # 绑定执行器名 + 会话 id（均可选）
+seagull-bot-token --bot B0005 --session-id <agentSessionId>
+seagull-bot-token --bot B0005 --agent-name dsh --session-id <agentSessionId>   # agent-name 可选
 ```
 
 成功时 stdout 只输出一行：
 
 ```text
-[SEAGULL-BOT-AUTH v1 project=<projectId> bot=<no> agentName=<agentName> agentSessionId=<sessionId> ts=<epochMs> sig=<hex>]
+[SEAGULL-BOT-AUTH v1 project=<projectId> bot=<no> agentName=<agentName> agentSessionId=<sessionId> ts=0 sig=<hex>]
 ```
 
-- `sig = hex(HMAC-SHA256(botAuthKey, "<projectId>|<botNo>|<agentName>|<sessionId>|<epochMs>"))`（小写 hex）；`agentName`/`sessionId` 缺省为空，负载中对应段为空。
+- `sig = hex(HMAC-SHA256(botAuthKey, "<projectId>|<botNo>|<agentName>|<sessionId>|0"))`（小写 hex）；`agentName` 不传时为空。
 - `--agent-name` 用于把当前执行器名（由 `agent-session-recording` 取 `AGENT_NAME`，如 `dsh`/`codex`/`opencode`）绑定进 token，不传时 `agentName=` 为空。
-- `--session-id` 用于把当前 Agent 会话 id（由 `agent-session-recording` 取）绑定进 token，供 relay 写入会话信息表并回填 `x-session-id` 头；不传时 `agentSessionId=` 为空。
-- TTL 24h，时钟容忍 ±5min（校验端策略）。
+- `--session-id` **必填**，用于把当前 Agent 会话 id（由 `agent-session-recording` 取）绑定进 token，供 relay 写入会话信息表并回填 `x-session-id` 头；不传或为空直接非 0 退出。
+- `ts=0` 固定不写时间，因此同一会话（同 project/bot/agent-name/session-id）重复生成得到同一个 marker；校验端把 `ts=0` 视为无时间戳/不过期（旧版带真实时间戳的 marker 仍按原 TTL 校验）。
 - 找不到 `.seagull/project.json`、文件无效、缺少 `projectId`/`botAuthKey`、未启用或参数错误时以非 0 退出，错误写到 stderr。
 - 任何输出（stdout/stderr）都不会打印 `botAuthKey`。
 
@@ -32,7 +32,7 @@ seagull-bot-token --bot B0005 --agent-name dsh --session-id <agentSessionId>   #
 ```bash
 cd packages/rock/exec_tools/seagull-bot-token
 go test ./...
-CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=1.0.0" -o seagull-bot-token .
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=1.1.0" -o seagull-bot-token .
 ```
 
 跨平台交叉编译（产物写入 `bin/`）：
@@ -42,7 +42,7 @@ for spec in "linux amd64" "linux arm64" "darwin amd64" "darwin arm64" "windows a
   set -- $spec
   ext=""
   [ "$1" = "windows" ] && ext=".exe"
-  CGO_ENABLED=0 GOOS="$1" GOARCH="$2" go build -trimpath -ldflags "-s -w -X main.version=1.0.0" \
+  CGO_ENABLED=0 GOOS="$1" GOARCH="$2" go build -trimpath -ldflags "-s -w -X main.version=1.1.0" \
     -o "bin/seagull-bot-token-$1-$2$ext" .
 done
 ```

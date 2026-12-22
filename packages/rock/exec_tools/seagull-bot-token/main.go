@@ -2,16 +2,19 @@
 //
 // The tool walks up from the current working directory to find
 // .seagull/project.json (written by Rock when a project is enabled), signs
-// "<projectId>|<botNo>|<agentName>|<sessionId>|<epochMs>" with the project
-// botAuthKey using HMAC-SHA256, and writes exactly one marker line to stdout:
+// "<projectId>|<botNo>|<agentName>|<sessionId>|0" with the project botAuthKey
+// using HMAC-SHA256, and writes exactly one marker line to stdout:
 //
-//	[SEAGULL-BOT-AUTH v1 project=<projectId> bot=<no> agentName=<agentName> agentSessionId=<sessionId> ts=<epochMs> sig=<hex>]
+//	[SEAGULL-BOT-AUTH v1 project=<projectId> bot=<no> agentName=<agentName> agentSessionId=<sessionId> ts=0 sig=<hex>]
 //
 // When no .seagull/project.json exists (a global bot outside any project
 // directory), it signs the same payload with a fixed default key and an empty
 // project id, so the marker still proves bot identity for the relay gate:
 //
-//	[SEAGULL-BOT-AUTH v1 project= bot=<no> agentName=<agentName> agentSessionId=<sessionId> ts=<epochMs> sig=<hex>]
+//	[SEAGULL-BOT-AUTH v1 project= bot=<no> agentName=<agentName> agentSessionId=<sessionId> ts=0 sig=<hex>]
+//
+// The session id is required so one bot session always produces the same
+// marker; the signature has no time component.
 //
 // The project key is never printed, including on errors.
 package main
@@ -30,7 +33,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 )
 
 const (
@@ -39,6 +41,8 @@ const (
 	supportedSchemaVersion = 1
 	projectDirName         = ".seagull"
 	projectFileName        = "project.json"
+	// markerTimestamp is fixed at zero so a session's marker stays stable.
+	markerTimestamp = 0
 )
 
 // defaultGlobalBotAuthKey is the fallback HMAC key for a global bot with no
@@ -57,7 +61,7 @@ var version = "dev"
 var (
 	botNoPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	projectIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
-	// sessionIDPattern constrains the optional --session-id value so it cannot
+	// sessionIDPattern constrains the required --session-id value so it cannot
 	// inject whitespace or the `]`/`|` delimiters into the marker line.
 	sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 	// agentNamePattern constrains the optional --agent-name value (the executor
@@ -84,10 +88,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	bot := fs.String("bot", "", "bot number, e.g. B0005 (required)")
 	agentName := fs.String("agent-name", "", "agent/executor name, e.g. dsh (optional)")
-	sessionID := fs.String("session-id", "", "agent session id to bind into the token (optional)")
+	sessionID := fs.String("session-id", "", "agent session id to bind into the token (required)")
 	showVersion := fs.Bool("version", false, "print the tool version and exit")
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "usage: %s --bot <no> [--agent-name <name>] [--session-id <id>]\n", binaryName)
+		fmt.Fprintf(stderr, "usage: %s --bot <no> --session-id <id> [--agent-name <name>]\n", binaryName)
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -117,7 +121,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	session := strings.TrimSpace(*sessionID)
-	if session != "" && !sessionIDPattern.MatchString(session) {
+	if session == "" {
+		fmt.Fprintf(stderr, "%s: --session-id <id> is required (e.g. --session-id ses_123)\n", binaryName)
+		return 2
+	}
+	if !sessionIDPattern.MatchString(session) {
 		fmt.Fprintf(stderr, "%s: invalid --session-id (allowed: letters, digits, '.', '_', ':', '-'; max 128 chars)\n", binaryName)
 		return 2
 	}
@@ -132,7 +140,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "%s: %s\n", binaryName, err)
 		return 1
 	}
-	marker, err := buildMarker(project, botNo, agent, session, time.Now())
+	marker, err := buildMarker(project, botNo, agent, session)
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: %s\n", binaryName, err)
 		return 1
@@ -207,7 +215,7 @@ func loadProjectFile(path string) (projectFile, error) {
 }
 
 // buildMarker returns the [SEAGULL-BOT-AUTH v1 ...] marker line.
-func buildMarker(project projectFile, botNo string, agentName string, sessionID string, now time.Time) (string, error) {
+func buildMarker(project projectFile, botNo string, agentName string, sessionID string) (string, error) {
 	if project.ProjectID != "" && !projectIDPattern.MatchString(project.ProjectID) {
 		return "", errors.New("invalid projectId")
 	}
@@ -217,16 +225,18 @@ func buildMarker(project projectFile, botNo string, agentName string, sessionID 
 	if agentName != "" && !agentNamePattern.MatchString(agentName) {
 		return "", errors.New("invalid agent name")
 	}
-	if sessionID != "" && !sessionIDPattern.MatchString(sessionID) {
+	if sessionID == "" {
+		return "", errors.New("session id is required")
+	}
+	if !sessionIDPattern.MatchString(sessionID) {
 		return "", errors.New("invalid session id")
 	}
 	if project.BotAuthKey == "" {
 		return "", errors.New("missing botAuthKey; enable the project in Rock again")
 	}
-	ts := now.UnixMilli()
-	payload := fmt.Sprintf("%s|%s|%s|%s|%d", project.ProjectID, botNo, agentName, sessionID, ts)
+	payload := fmt.Sprintf("%s|%s|%s|%s|%d", project.ProjectID, botNo, agentName, sessionID, markerTimestamp)
 	mac := hmac.New(sha256.New, []byte(project.BotAuthKey))
 	_, _ = mac.Write([]byte(payload))
 	sig := hex.EncodeToString(mac.Sum(nil))
-	return fmt.Sprintf("[SEAGULL-BOT-AUTH %s project=%s bot=%s agentName=%s agentSessionId=%s ts=%d sig=%s]", tokenVersion, project.ProjectID, botNo, agentName, sessionID, ts, sig), nil
+	return fmt.Sprintf("[SEAGULL-BOT-AUTH %s project=%s bot=%s agentName=%s agentSessionId=%s ts=%d sig=%s]", tokenVersion, project.ProjectID, botNo, agentName, sessionID, markerTimestamp, sig), nil
 }

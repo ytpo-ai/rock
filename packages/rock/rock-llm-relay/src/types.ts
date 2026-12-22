@@ -105,7 +105,7 @@ export interface ProjectTokenClaim {
   botNo: string
   /** Agent/executor name (e.g. `dsh`) the token was issued for; empty when the token omitted `--agent-name`. */
   agentName: string
-  /** Agent session id bound into the token; empty when the token omitted `--session-id`. */
+  /** Agent session id bound into the token; verification rejects an empty value. */
   sessionId: string
   /** Issue timestamp in epoch milliseconds. */
   ts: number
@@ -124,7 +124,7 @@ export interface SessionBinding {
   validated: boolean
   /** Project the accepted token was issued for. */
   projectId?: string
-  /** Agent session id bound by the accepted token (empty when the token omitted `--session-id`). */
+  /** Agent session id bound by the accepted token. */
   sessionId?: string
   /** Grace requests consumed while the project bot has not presented a token yet. */
   pendingRequests: number
@@ -147,7 +147,7 @@ export type TokenSource = 'mcp' | 'messages'
 
 /** One registered `botSessionAuth` token → session mapping (the token is the map key). */
 export interface SessionAuthEntry {
-  /** The agent session id bound into the token (empty when the token omitted `--session-id`). */
+  /** The agent session id bound into the token (required by the token contract). */
   sessionId: string
   /** Rock/relay session id bound by the register tool; absent on entries written by older relays. */
   rockSessionId?: string
@@ -163,7 +163,7 @@ export interface SessionAuthEntry {
 
 /** One session-info entry keyed by the relay's `rock-session-id` (LLM path lookup). */
 export interface SessionInfoEntry {
-  /** The agent session id bound into the token (empty when the token omitted `--session-id`). */
+  /** The agent session id bound into the token (required by the token contract). */
   sessionId: string
   /** Bot number (工号) the token was issued for. */
   botNo: string

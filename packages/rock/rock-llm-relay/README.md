@@ -43,10 +43,11 @@ Rock ConnectorClient 的 LLM 内网转发端点（D-034）。外部工具（Code
 项目专属 bot（`seagullIdentity` 认领带 `projectId`）必须让会话上下文携带由项目 `bot.authKey` 签名的标记，relay 校验通过后才转发：
 
 ```
-[SEAGULL-BOT-AUTH v1 project=<projectId> bot=<no> agentName=<agentName> agentSessionId=<sessionId> ts=<epochMs> sig=<hex>]
+[SEAGULL-BOT-AUTH v1 project=<projectId> bot=<no> agentName=<agentName> agentSessionId=<sessionId> ts=0 sig=<hex>]
 ```
 
-- 标记由 `seagull-bot-token --bot <no> [--agent-name <name>] [--session-id <id>]` 在项目工作目录生成；签名是 `HMAC-SHA256(botAuthKey, "<projectId>|<botNo>|<agentName>|<sessionId>|<epochMs>")`。
+- 标记由 `seagull-bot-token --bot <no> --session-id <id> [--agent-name <name>]` 在项目工作目录生成；`--session-id` 必填，签名是 `HMAC-SHA256(botAuthKey, "<projectId>|<botNo>|<agentName>|<sessionId>|0")`。`ts=0` 固定，同一会话重复生成得到同一个 marker；校验端把 `ts=0` 视为无时间戳（不过期），旧版带真实时间戳的 marker 仍按 TTL 校验。
+- 会话 id 必填：`agentSessionId` 为空或缺失的 token 校验失败（401 `project_token_invalid`）。
 - relay 扫描 `system`/`messages`/`input`（chat-completions、Anthropic、responses，含文本与工具结果）前 N 条消息，校验 project 的 key 可读（`.seagull/project.json` 优先、云端同步 key 兜底）、HMAC、`token.bot` 等于路由 bot、时间戳在 TTL（含时钟偏差）内。
 - 项目 bot 无 token 且上下文无身份 skill → 立即拒绝（401 `project_token_required`）；有身份 skill → 最多宽限 `projectTokenGraceRequests` 次请求，超限仍无有效 token 则拒绝。
 - 全局 bot 无 token 放行；带 token 时同样校验，通过后转发 header `x-seagull-project-id` 声明工作项目。项目 bot 校验通过后同样声明该 header。

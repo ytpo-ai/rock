@@ -192,7 +192,7 @@ export interface ProjectTokenVerification {
   valid: boolean
   /** Project declared by a valid claim. */
   projectId?: string
-  /** Agent session id bound by a valid claim (empty when the token omitted `--session-id`). */
+  /** Agent session id bound by a valid claim (required by the token contract). */
   sessionId?: string
   /** The exact marker text of a valid claim (used as the token registration key). */
   token?: string
@@ -203,8 +203,9 @@ export interface ProjectTokenVerification {
 }
 
 /**
- * Verify one parsed project-token claim: bot binding, key availability, time
- * window, and the HMAC over `<projectId>|<botNo>|<agentName>|<sessionId>|<ts>`.
+ * Verify one parsed project-token claim: bot binding, required session id, key
+ * availability, time window (`ts=0` means no timestamp), and the HMAC over
+ * `<projectId>|<botNo>|<agentName>|<sessionId>|<ts>`.
  * @param claim - Parsed marker claim.
  * @param options - Routed bot scope, project auth resolver, and token timing.
  * @returns The verification result with the declared project and session id when valid.
@@ -223,15 +224,18 @@ export function verifyProjectTokenClaim(
   if (botProjectId.length > 0 && claim.projectId !== botProjectId) {
     return invalidProjectToken('token project does not match bot project')
   }
+  if (claim.sessionId.length === 0) return invalidProjectToken('token session id required')
   const key = claim.projectId === ''
     ? DEFAULT_GLOBAL_BOT_AUTH_KEY
     : options.resolveProjectAuth(claim.projectId)?.botAuthKey
   if (key === undefined || key.length === 0) {
     return invalidProjectToken('project auth key unavailable')
   }
-  const age = now - claim.ts
-  if (age > ttlMs + skewMs) return invalidProjectToken('token expired')
-  if (age < -skewMs) return invalidProjectToken('token timestamp is in the future')
+  if (claim.ts !== 0) {
+    const age = now - claim.ts
+    if (age > ttlMs + skewMs) return invalidProjectToken('token expired')
+    if (age < -skewMs) return invalidProjectToken('token timestamp is in the future')
+  }
   const expected = createHmac('sha256', key)
     .update(`${claim.projectId}|${claim.botNo}|${claim.agentName}|${claim.sessionId}|${claim.ts}`)
     .digest()

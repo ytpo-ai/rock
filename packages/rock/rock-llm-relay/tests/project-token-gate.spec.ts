@@ -42,7 +42,7 @@ function marker(
   botNo: string = BOT_NO,
   key: string = PROJECT_KEY,
   ts: number = Date.now(),
-  sessionId: string = '',
+  sessionId: string = 'session-agent-1',
   agentName: string = 'dsh',
 ): string {
   const sig = createHmac('sha256', key).update(`${projectId}|${botNo}|${agentName}|${sessionId}|${ts}`).digest('hex')
@@ -115,9 +115,9 @@ describe('RockLlmRelay project token gate', () => {
     const second = marker('proj-b', 'B0006', 'sk-proj-other-key', 1700000001000)
     const claims = extractProjectTokenClaims([`before ${first} after`, second])
     expect(claims).toHaveLength(2)
-    expect(claims[0]).toMatchObject({ projectId: PROJECT, botNo: BOT_NO, sessionId: '', ts: 1700000000000 })
+    expect(claims[0]).toMatchObject({ projectId: PROJECT, botNo: BOT_NO, sessionId: 'session-agent-1', ts: 1700000000000 })
     expect(claims[0]!.sig).toMatch(/^[0-9a-f]{64}$/)
-    expect(claims[1]).toMatchObject({ projectId: 'proj-b', botNo: 'B0006', sessionId: '', ts: 1700000001000 })
+    expect(claims[1]).toMatchObject({ projectId: 'proj-b', botNo: 'B0006', sessionId: 'session-agent-1', ts: 1700000001000 })
     expect(claims[1]!.sig).toMatch(/^[0-9a-f]{64}$/)
   })
 
@@ -216,7 +216,28 @@ describe('RockLlmRelay project token gate', () => {
     expect(forward).toHaveBeenCalledTimes(2)
     expect(((forward.mock.calls[1]![1] as RequestInit).headers as Headers).get('x-seagull-project-id')).toBe(PROJECT)
     expect(store.lookupSessionInfo('session-valid-token')).toMatchObject({
-      sessionId: '',
+      sessionId: 'session-agent-1',
+      projectId: PROJECT,
+      isProjectAuthValidated: true,
+    })
+  })
+
+  it('accepts a stable ts=0 token bound to its session id', async () => {
+    const { server, forward, store } = makeRelay()
+    const port = await server.start()
+    const token = marker(PROJECT, BOT_NO, PROJECT_KEY, 0, 'session-stable')
+
+    const response = await post(
+      port,
+      'bot-project',
+      chat([{ role: 'user', content: token }]),
+      { 'x-rock-session-id': 'stable-session' },
+    )
+
+    expect(response.status).toBe(200)
+    expect(forward).toHaveBeenCalledTimes(1)
+    expect(store.lookupSessionInfo('stable-session')).toMatchObject({
+      sessionId: 'session-stable',
       projectId: PROJECT,
       isProjectAuthValidated: true,
     })
@@ -318,6 +339,7 @@ describe('RockLlmRelay project token gate', () => {
         code: 'project_token_invalid',
       },
       { name: 'missing key', bot: 'bot-off', token: marker('proj-off', BOT_NO, 'sk-proj-off-key'), status: 401, code: 'project_token_invalid' },
+      { name: 'missing session id', bot: 'bot-project', token: marker(PROJECT, BOT_NO, PROJECT_KEY, 0, ''), status: 401, code: 'project_token_invalid' },
     ]
     for (const testCase of cases) {
       const response = await post(
