@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { projectsFrom, taskFrom, tasksFrom } from '../src/tasks.ts'
+import { projectsFrom, summaryFrom, taskFrom, tasksFrom } from '../src/tasks.ts'
 import { foldOverview, startOfDayShanghai, startOfMonthShanghai, startOfWeekShanghai } from '../src/overview.ts'
 import { botRowToTaskBot } from '../src/index.ts'
 
@@ -40,6 +40,141 @@ describe('taskFrom', () => {
   it('returns null for a malformed body', () => {
     expect(taskFrom(null)).toBeNull()
     expect(taskFrom({ data: { status: 'pending' } })).toBeNull()
+  })
+})
+
+describe('summaryFrom number, tags, and history', () => {
+  it('parses number, tags, and status-bearing history entries', () => {
+    const task = summaryFrom({
+      id: 't1',
+      type: 'task',
+      number: 'SEAGULL-A0001',
+      title: 'Ship it',
+      description: 'd',
+      status: 'in-progress',
+      executorId: 'bot-1',
+      tags: ['backend', 'urgent', '', 42],
+      history: [
+        {
+          from: 'pending',
+          to: 'in-progress',
+          action: 'assigned',
+          at: '2026-12-24T01:00:00.000Z',
+          source: 'human-api',
+          actorType: 'human',
+          actorId: 'employee-1',
+          note: 'go',
+          status: 'in-progress',
+        },
+        {
+          from: 'in-progress',
+          to: 'bot-completed',
+          action: 'bot-completed',
+          at: '2026-12-24T02:00:00.000Z',
+          status: 'bot-completed',
+        },
+        { from: 'pending', action: 'missing-to', at: '2026-12-24T03:00:00.000Z' },
+        null,
+        'not-an-object',
+      ],
+    })
+
+    expect(task).toEqual({
+      id: 't1',
+      type: 'task',
+      number: 'SEAGULL-A0001',
+      title: 'Ship it',
+      description: 'd',
+      status: 'in-progress',
+      executorId: 'bot-1',
+      tags: ['backend', 'urgent'],
+      history: [
+        {
+          from: 'pending',
+          to: 'in-progress',
+          action: 'assigned',
+          at: '2026-12-24T01:00:00.000Z',
+          source: 'human-api',
+          actorType: 'human',
+          actorId: 'employee-1',
+          note: 'go',
+          status: 'in-progress',
+        },
+        {
+          from: 'in-progress',
+          to: 'bot-completed',
+          action: 'bot-completed',
+          at: '2026-12-24T02:00:00.000Z',
+          status: 'bot-completed',
+        },
+      ],
+    })
+  })
+
+  it('accepts old history entries without status and omits malformed optional fields', () => {
+    const task = summaryFrom({
+      id: 't2',
+      type: 'task',
+      title: 'Legacy',
+      description: '',
+      status: 'pending',
+      executorId: '',
+      tags: [],
+      history: [
+        {
+          from: 'pending',
+          to: 'pending',
+          action: 'created',
+          at: '2026-12-24T01:00:00.000Z',
+          source: 7,
+          actorType: null,
+          actorId: '',
+          note: undefined,
+          status: 1,
+        },
+      ],
+    })
+
+    expect(task).toEqual({
+      id: 't2',
+      type: 'task',
+      title: 'Legacy',
+      description: '',
+      status: 'pending',
+      executorId: '',
+      history: [
+        {
+          from: 'pending',
+          to: 'pending',
+          action: 'created',
+          at: '2026-12-24T01:00:00.000Z',
+          actorId: '',
+        },
+      ],
+    })
+  })
+
+  it('ignores non-string number, non-array tags, and non-array history', () => {
+    const task = summaryFrom({
+      id: 't3',
+      type: 'task',
+      number: 7,
+      title: 'Malformed fields',
+      description: '',
+      status: 'pending',
+      executorId: '',
+      tags: 'backend',
+      history: 'created',
+    })
+
+    expect(task).toEqual({
+      id: 't3',
+      type: 'task',
+      title: 'Malformed fields',
+      description: '',
+      status: 'pending',
+      executorId: '',
+    })
   })
 })
 

@@ -1,4 +1,4 @@
-/** Rock task-management panel: board/list dual view over the employee-visible queue, with run/submit/continue and work records. */
+/** Rock task-management panel: board/list dual view over the employee-visible queue, with run/submit/continue and task details. */
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -8,7 +8,7 @@ import {
   IconWarningTriangleOutlineRegular, Input, Menu, Modal, SegmentedTabs, StateDot, Tag, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { StateDotState, TagTone } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { TaskBot, TaskSummary, TaskWorkRecord } from '@ytpo-ai/rock-tasks/types'
+import type { TaskBot, TaskHistoryEntry, TaskSummary } from '@ytpo-ai/rock-tasks/types'
 import type { RockTasksKey } from './locales.ts'
 import { STATUS_ORDER, statusLabel } from './status.ts'
 import { botSelectionBlock } from '../project-token.ts'
@@ -24,7 +24,6 @@ export interface TasksSectionInjected {
     submitTask(taskId: string, botId: string): Promise<RemoteResult<TaskSummary>>
     continueTask(taskId: string, botId: string): Promise<RemoteResult<TaskSummary>>
     reviewTask(taskId: string, resolution: 'accepted' | 'rejected', reason: string): Promise<RemoteResult<TaskSummary>>
-    listWorkRecords(taskId: string): Promise<RemoteResult<TaskWorkRecord[]>>
   }
 }
 
@@ -36,6 +35,9 @@ type Sort = 'newest' | 'oldest' | 'due'
 
 /** Which panel is shown: the kanban board or the list. */
 type View = 'board' | 'list'
+
+/** Which task-detail tab is shown. */
+type DetailTab = 'basic' | 'tracking'
 
 /** Background queue refresh cadence. */
 const REFRESH_INTERVAL_MS = 15_000
@@ -49,14 +51,14 @@ const RUNNABLE = new Set(['pending', 'in-progress', 'bot-completed'])
 /** Board status columns, in order (after the leading pool column). */
 const BOARD_STATUSES = ['pending', 'in-progress', 'bot-completed', 'awaiting-review', 'done'] as const
 
-/** Brand names for execution backends, kept verbatim (not translated). */
-const TOOL_TYPE_LABELS: Readonly<Record<string, string>> = {
-  codex: 'Codex',
-  dsh: 'DSH',
-  opencode: 'OpenCode',
-  pi: 'Pi',
-  acp: 'ACP',
-  'claude-code': 'Claude Code',
+/** Locale keys for execution backend brand names. */
+const TOOL_TYPE_KEYS: Readonly<Record<string, RockTasksKey>> = {
+  codex: 'tool.codex',
+  dsh: 'tool.dsh',
+  opencode: 'tool.opencode',
+  pi: 'tool.pi',
+  acp: 'tool.acp',
+  'claude-code': 'tool.claude-code',
 }
 
 const dateTimeFormatter = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -125,87 +127,56 @@ function priorityTone(priority: string): TagTone {
   return 'neutral'
 }
 
-/** Readable brand name for an execution backend, falling back to the raw value. */
-function toolTypeLabel(toolType: string): string {
-  return TOOL_TYPE_LABELS[toolType] ?? toolType
+/** Localized brand name for an execution backend, falling back to the raw value. */
+function toolTypeLabel(t: (key: RockTasksKey) => string, toolType: string): string {
+  const key = TOOL_TYPE_KEYS[toolType]
+  return key === undefined ? toolType : t(key)
 }
 
-/** Localized label for one work record row. */
-function recordLabel(t: (key: RockTasksKey) => string, record: TaskWorkRecord): string {
-  switch (record.type) {
-    case 'tool.call': return t('records.tool.call')
-    case 'tool.result': return t('records.tool.result')
-    case 'step.start': return t('records.step.start')
-    case 'step.end': return t('records.step.end')
-    case 'turn.start': return t('records.turn.start')
-    case 'turn.end': return t('records.turn.end')
-    case 'task.definition': return t('records.task.definition')
-    case 'task.receipt': return t('records.task.receipt')
-    case 'assistant.message': return t('records.assistant.message')
-    case 'run.start': return t('records.run.start')
-    case 'run.end': return t('records.run.end')
-    default: return record.type
-  }
+/** Locale keys for status-transition actions. */
+const HISTORY_ACTION_KEYS: Readonly<Record<string, RockTasksKey>> = {
+  created: 'history.action.created',
+  claimed: 'history.action.claimed',
+  assigned: 'history.action.assigned',
+  handoff: 'history.action.handoff',
+  submitted: 'history.action.submitted',
+  'bot-completed': 'history.action.bot-completed',
+  accepted: 'history.action.accepted',
+  rejected: 'history.action.rejected',
+  continued: 'history.action.continued',
+  blocked: 'history.action.blocked',
+  unblocked: 'history.action.unblocked',
+  cancelled: 'history.action.cancelled',
+  'stalled-reassign': 'history.action.stalled-reassign',
 }
 
-/** Localized label for a turn-end reason, falling back to the raw reason kind. */
-function turnReasonLabel(t: (key: RockTasksKey) => string, reason: string): string {
-  switch (reason) {
-    case 'stop': return t('records.reason.stop')
-    case 'completed': return t('records.reason.completed')
-    case 'cancel': return t('records.reason.cancel')
-    case 'aborted': return t('records.reason.aborted')
-    case 'error': return t('records.reason.error')
-    case 'limit': return t('records.reason.limit')
-    case 'idle': return t('records.reason.idle')
-    default: return reason
-  }
+/** Localized label for a status-transition action, falling back to the raw action. */
+function historyActionLabel(t: (key: RockTasksKey) => string, action: string): string {
+  const key = HISTORY_ACTION_KEYS[action]
+  return key === undefined ? action : t(key)
 }
 
-/** Compact text for one work record row: tool name / step / turn / reason, without opaque ids. */
-function recordText(t: (key: RockTasksKey) => string, record: TaskWorkRecord): string {
-  switch (record.type) {
-    case 'tool.call':
-      return record.toolId ?? ''
-    case 'tool.result':
-      return record.error ?? ''
-    case 'step.start':
-    case 'step.end':
-      return `#${record.stepId ?? ''}`
-    case 'turn.start':
-      return `#${record.turn ?? ''}`
-    case 'turn.end':
-      return `#${record.turn ?? ''}${record.reason === undefined ? '' : ` · ${turnReasonLabel(t, record.reason)}`}`
-    case 'assistant.message':
-      return record.text ?? ''
-    case 'task.definition':
-      return (record.data as { title?: string } | undefined)?.title ?? ''
-    case 'task.receipt':
-      return (record.data as { summary?: string } | undefined)?.summary ?? ''
-    default:
-      return ''
+/** Localized label for a status-transition actor, resolving bot and current-employee ids. */
+function historyActorLabel(
+  t: (key: RockTasksKey) => string,
+  entry: TaskHistoryEntry,
+  task: TaskSummary,
+  botName: (botId: string) => string,
+): string {
+  if (entry.actorType === 'bot') {
+    return entry.actorId !== undefined && entry.actorId !== '' ? botName(entry.actorId) : t('history.actor.bot')
   }
+  if (entry.actorType === 'human') {
+    if (entry.actorId === undefined || entry.actorId === '') return t('history.actor.human')
+    return entry.actorId === task.assignee ? t('task.you') : entry.actorId
+  }
+  if (entry.actorType === 'system') return t('history.actor.system')
+  return entry.actorId !== undefined && entry.actorId !== '' ? entry.actorId : t('history.actor.unknown')
 }
 
-/** Tag tone for one work record row. */
-function recordTone(record: TaskWorkRecord): TagTone {
-  switch (record.type) {
-    case 'tool.call': return 'info'
-    case 'tool.result': return record.ok === false ? 'danger' : 'success'
-    case 'task.receipt': {
-      const outcome = (record.data as { outcome?: string } | undefined)?.outcome
-      return outcome === 'success' ? 'success' : outcome === 'failed' ? 'danger' : 'warning'
-    }
-    case 'task.definition':
-    case 'assistant.message':
-    case 'run.start':
-    case 'run.end':
-    case 'step.start':
-    case 'step.end':
-    case 'turn.start':
-    case 'turn.end':
-    default: return 'neutral'
-  }
+/** Status after one history operation, preferring `status` and falling back to `to` for older entries. */
+function historyStatusAfter(entry: TaskHistoryEntry): string {
+  return entry.status !== undefined && entry.status !== '' ? entry.status : entry.to
 }
 
 /** Epoch ms for a task's creation time; 0 when absent or unparseable. */
@@ -470,9 +441,7 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
   const [running, setRunning] = useState(false)
   const [acting, setActing] = useState(false)
   const [detailTarget, setDetailTarget] = useState<TaskSummary | null>(null)
-  const [records, setRecords] = useState<TaskWorkRecord[]>([])
-  const [recordsLoading, setRecordsLoading] = useState(false)
-  const [recordsFailed, setRecordsFailed] = useState(false)
+  const [detailTab, setDetailTab] = useState<DetailTab>('basic')
   const [reviewTarget, setReviewTarget] = useState<TaskSummary | null>(null)
   const [reviewReason, setReviewReason] = useState('')
   const [reviewing, setReviewing] = useState(false)
@@ -600,26 +569,8 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
 
   const openDetail = (task: TaskSummary): void => {
     setDetailTarget(task)
-    setRecords([])
-    setRecordsFailed(false)
-    setRecordsLoading(true)
-    void remote.listWorkRecords(task.id).then((result) => {
-      setRecordsLoading(false)
-      if (result.ok) setRecords(result.value)
-      else setRecordsFailed(true)
-    })
+    setDetailTab('basic')
   }
-
-  // Live work-record heartbeat: refresh the records list while the detail modal is open.
-  useEffect(() => {
-    if (detailTarget === null) return
-    const timer = setInterval(() => {
-      void remote.listWorkRecords(detailTarget.id).then((result) => {
-        if (result.ok) setRecords(result.value)
-      })
-    }, 1500)
-    return () => { clearInterval(timer) }
-  }, [detailTarget, remote])
 
   const submitRun = (): void => {
     if (runTarget === null || selectedBot.length === 0) return
@@ -936,7 +887,7 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
                         onClick={() => { setSelectedBot(bot.id) }}
                       >
                         <span className={css.botRowIdentity}>{bot.name}-{bot.no ?? bot.id}</span>
-                        {bot.toolType !== undefined && <Tag tone="info">{toolTypeLabel(bot.toolType)}</Tag>}
+                        {bot.toolType !== undefined && <Tag tone="info">{toolTypeLabel(t, bot.toolType)}</Tag>}
                         {bot.model !== undefined && bot.model !== '' && (
                           <span className={css.botRowModel}>{bot.model}</span>
                         )}
@@ -959,95 +910,176 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
         <Modal
           open
           onClose={() => { setDetailTarget(null) }}
-          title={detailTarget.title || detailTarget.id}
+          title={detailTarget.number !== undefined && detailTarget.number !== '' ? detailTarget.number : (detailTarget.title || detailTarget.id)}
           description={t('detail.description')}
           closeLabel={t('run.cancel')}
+          className={css.detailModal ?? ''}
+          contentClassName={css.detailModalContent ?? ''}
           footer={(
             <Button variant="ghost" onClick={() => { setDetailTarget(null) }}>{t('run.cancel')}</Button>
           )}
         >
           <div className={css.detail}>
-            <div className={css.detailBadges}>
-              <Tag tone={typeTone(detailTarget.type)}>{typeLabel(t, detailTarget.type)}</Tag>
-              <Tag tone={statusTone(detailTarget.status)}>{statusLabel(t, detailTarget.status)}</Tag>
-              {detailTarget.isBlocked === true && <Tag tone="danger">{t('status.blocked')}</Tag>}
-              {detailTarget.status === 'done' && detailTarget.resolution !== undefined && (
-                <Tag tone={detailTarget.resolution === 'accepted' ? 'success' : 'danger'}>
-                  {detailTarget.resolution === 'accepted' ? t('resolution.accepted') : t('resolution.rejected')}
-                </Tag>
-              )}
-              {detailTarget.priority !== undefined && (
-                <Tag tone={priorityTone(detailTarget.priority)}>{priorityLabel(t, detailTarget.priority)}</Tag>
-              )}
-            </div>
-
-            {detailTarget.description !== '' && <p className={css.detailDesc}>{detailTarget.description}</p>}
-
-            <div className={css.detailFields}>
-              <div className={css.rowField}>
-                <span className={css.cardFieldLabel}>{t('task.project')}</span>
-                <span>{projectName(detailTarget.projectId) ?? t('task.global')}</span>
+            <SegmentedTabs
+              items={[
+                { value: 'basic', label: t('detail.tab.basic'), id: 'detail-tab-basic', panelId: 'detail-panel-basic' },
+                { value: 'tracking', label: t('detail.tab.tracking'), id: 'detail-tab-tracking', panelId: 'detail-panel-tracking' },
+              ]}
+              value={detailTab}
+              onChange={(next) => { setDetailTab(next) }}
+              label={t('detail.tabs.label')}
+              size="sm"
+            />
+            {detailTab === 'basic' ? (
+              <div
+                role="tabpanel"
+                id="detail-panel-basic"
+                aria-labelledby="detail-tab-basic"
+                className={css.detailPanel}
+              >
+                <div className={css.detailGrid}>
+                  <div className={css.detailField}>
+                    <span className={css.detailFieldLabel}>{t('task.id')}</span>
+                    <span className={css.detailFieldValue}>{detailTarget.id}</span>
+                  </div>
+                  <div className={css.detailField}>
+                    <span className={css.detailFieldLabel}>{t('task.number')}</span>
+                    <span className={css.detailFieldValue}>
+                      {detailTarget.number !== undefined && detailTarget.number !== ''
+                        ? detailTarget.number
+                        : t('task.unspecified')}
+                    </span>
+                  </div>
+                  <div className={css.detailField}>
+                    <span className={css.detailFieldLabel}>{t('task.assignee')}</span>
+                    <span className={css.detailFieldValue}>
+                      {detailTarget.assignee !== undefined && detailTarget.assignee !== ''
+                        ? t('task.you')
+                        : t('task.unassigned')}
+                    </span>
+                  </div>
+                  <div className={css.detailField}>
+                    <span className={css.detailFieldLabel}>{t('task.executor')}</span>
+                    <span className={css.detailFieldValue}>
+                      {detailTarget.executorId.length > 0 ? botName(detailTarget.executorId) : t('task.unassigned')}
+                    </span>
+                  </div>
+                  <div className={css.detailField}>
+                    <span className={css.detailFieldLabel}>{t('task.project')}</span>
+                    <span className={css.detailFieldValue}>{projectName(detailTarget.projectId) ?? t('task.global')}</span>
+                  </div>
+                  <div className={css.detailField}>
+                    <span className={css.detailFieldLabel}>{t('task.priority')}</span>
+                    <span className={css.detailFieldValue}>
+                      {detailTarget.priority !== undefined
+                        ? <Tag tone={priorityTone(detailTarget.priority)}>{priorityLabel(t, detailTarget.priority)}</Tag>
+                        : t('task.unspecified')}
+                    </span>
+                  </div>
+                  <div className={css.detailField}>
+                    <span className={css.detailFieldLabel}>{t('task.tags')}</span>
+                    <span className={css.detailFieldTags}>
+                      {detailTarget.tags !== undefined && detailTarget.tags.length > 0
+                        ? detailTarget.tags.map((tag, index) => (
+                          <Tag key={`${tag}-${index}`} tone="neutral">{tag}</Tag>
+                        ))
+                        : <span className={css.detailFieldValue}>{t('task.unspecified')}</span>}
+                    </span>
+                  </div>
+                  <div className={css.detailField}>
+                    <span className={css.detailFieldLabel}>{t('task.due')}</span>
+                    <span className={css.detailFieldValue}>
+                      {detailTarget.dueAt !== undefined ? formatDateTime(detailTarget.dueAt) : t('task.unspecified')}
+                    </span>
+                  </div>
+                  {detailTarget.createdAt !== undefined && (
+                    <div className={css.detailField}>
+                      <span className={css.detailFieldLabel}>{t('task.created')}</span>
+                      <span className={css.detailFieldValue}>{formatDateTime(detailTarget.createdAt)}</span>
+                    </div>
+                  )}
+                  {detailTarget.isBlocked === true && detailTarget.blockReason !== undefined && (
+                    <div className={css.detailField}>
+                      <span className={css.detailFieldLabel}>{t('task.blockReason')}</span>
+                      <span className={css.detailFieldValue}>{detailTarget.blockReason}</span>
+                    </div>
+                  )}
+                </div>
+                <div className={css.detailTitleRow}>
+                  <h3 className={css.detailTitle}>{detailTarget.title || detailTarget.id}</h3>
+                  <div className={css.detailBadges}>
+                    <Tag tone={typeTone(detailTarget.type)}>{typeLabel(t, detailTarget.type)}</Tag>
+                    <Tag tone={statusTone(detailTarget.status)}>{statusLabel(t, detailTarget.status)}</Tag>
+                    {detailTarget.isBlocked === true && <Tag tone="danger">{t('status.blocked')}</Tag>}
+                    {detailTarget.status === 'done' && detailTarget.resolution !== undefined && (
+                      <Tag tone={detailTarget.resolution === 'accepted' ? 'success' : 'danger'}>
+                        {detailTarget.resolution === 'accepted' ? t('resolution.accepted') : t('resolution.rejected')}
+                      </Tag>
+                    )}
+                  </div>
+                </div>
+                <p className={css.detailDesc}>
+                  {detailTarget.description !== '' ? detailTarget.description : t('detail.noDescription')}
+                </p>
+                {detailTarget.skills !== undefined && detailTarget.skills.length > 0 && (
+                  <div className={css.detailSkills}>
+                    <span className={css.detailFieldLabel}>{t('task.skills')}</span>
+                    <span className={css.cardSkills}>
+                      {detailTarget.skills.map(skill => (
+                        <span key={skill.id} className={css.cardSkill}>{skill.name}</span>
+                      ))}
+                    </span>
+                  </div>
+                )}
               </div>
-              <div className={css.rowField}>
-                <span className={css.cardFieldLabel}>{t('task.executor')}</span>
-                <span>{detailTarget.executorId.length > 0 ? botName(detailTarget.executorId) : t('task.unassigned')}</span>
-              </div>
-              {detailTarget.assignee !== undefined && detailTarget.assignee !== '' && (
-                <div className={css.rowField}>
-                  <span className={css.cardFieldLabel}>{t('task.assignee')}</span>
-                  <span>{t('task.you')}</span>
-                </div>
-              )}
-              {detailTarget.skills !== undefined && detailTarget.skills.length > 0 && (
-                <div className={css.rowField}>
-                  <span className={css.cardFieldLabel}>{t('task.skills')}</span>
-                  <span className={css.cardSkills}>
-                    {detailTarget.skills.map(skill => <span key={skill.id} className={css.cardSkill}>{skill.name}</span>)}
-                  </span>
-                </div>
-              )}
-              {detailTarget.dueAt !== undefined && (
-                <div className={css.rowField}>
-                  <span className={css.cardFieldLabel}>{t('task.due')}</span>
-                  <span>{formatDateTime(detailTarget.dueAt)}</span>
-                </div>
-              )}
-              {detailTarget.createdAt !== undefined && (
-                <div className={css.rowField}>
-                  <span className={css.cardFieldLabel}>{t('task.created')}</span>
-                  <span>{formatDateTime(detailTarget.createdAt)}</span>
-                </div>
-              )}
-              {detailTarget.isBlocked === true && detailTarget.blockReason !== undefined && (
-                <div className={css.rowField}>
-                  <span className={css.cardFieldLabel}>{t('task.blockReason')}</span>
-                  <span>{detailTarget.blockReason}</span>
-                </div>
-              )}
-            </div>
-
-            <h3 className={css.recordsHeading}>{t('records.title')}</h3>
-            {recordsLoading ? (
-              <p className={css.empty}>{t('records.loading')}</p>
-            ) : recordsFailed ? (
-              <div className={css.loadError} role="alert">
-                <span>{t('records.loadFailed')}</span>
-                <Button variant="ghost" size="sm" onClick={() => { openDetail(detailTarget) }}>{t('load.retry')}</Button>
-              </div>
-            ) : records.length === 0 ? (
-              <p className={css.empty}>{t('records.empty')}</p>
             ) : (
-              <ul className={css.recordList}>
-                {records.map((record, index) => (
-                  <li key={`${record.sessionId ?? 'task'}-${index}`} className={css.recordRow}>
-                    <Tag tone={recordTone(record)}>
-                      {recordLabel(t, record)}
-                    </Tag>
-                    <span className={css.recordText}>{recordText(t, record)}</span>
-                    <span className={css.recordTime}>{formatDateTime(record.timestamp)}</span>
-                  </li>
-                ))}
-              </ul>
+              <div
+                role="tabpanel"
+                id="detail-panel-tracking"
+                aria-labelledby="detail-tab-tracking"
+                className={css.detailPanel}
+              >
+                {detailTarget.history === undefined || detailTarget.history.length === 0 ? (
+                  <p className={css.empty}>{t('detail.tracking.empty')}</p>
+                ) : (
+                  <div className={css.history} role="table" aria-label={t('detail.tracking.label')}>
+                    <div className={css.historyHead} role="row">
+                      <span role="columnheader">{t('detail.tracking.operation')}</span>
+                      <span role="columnheader">{t('detail.tracking.statusAfter')}</span>
+                      <span role="columnheader">{t('detail.tracking.time')}</span>
+                      <span role="columnheader">{t('detail.tracking.note')}</span>
+                    </div>
+                    <ol className={css.historyList} role="rowgroup">
+                      {[...detailTarget.history].reverse().map((entry, index) => {
+                        const statusAfter = historyStatusAfter(entry)
+                        return (
+                          <li key={`${entry.at}-${index}`} className={css.historyRow} role="row">
+                            <span role="cell" className={css.historyOperation}>
+                              <span className={css.historyActor}>
+                                {historyActorLabel(t, entry, detailTarget, botName)}
+                              </span>
+                              <span className={css.historyAction}>
+                                {historyActionLabel(t, entry.action)}
+                              </span>
+                            </span>
+                            <span role="cell" className={css.historyStatus}>
+                              {statusAfter !== ''
+                                ? <Tag tone={statusTone(statusAfter)}>{statusLabel(t, statusAfter)}</Tag>
+                                : t('task.unspecified')}
+                            </span>
+                            <span role="cell" className={css.historyTime}>
+                              {formatDateTime(entry.at) || '—'}
+                            </span>
+                            <span role="cell" className={css.historyNote}>
+                              {entry.note !== undefined && entry.note !== '' ? entry.note : '—'}
+                            </span>
+                          </li>
+                        )
+                      })}
+                    </ol>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </Modal>

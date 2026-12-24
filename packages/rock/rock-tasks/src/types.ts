@@ -14,12 +14,36 @@ export interface TaskSkill {
   name: string
 }
 
+/** One status-transition record from the cloud work-queue API. */
+export interface TaskHistoryEntry {
+  /** Status before the operation. */
+  from: string
+  /** Status after the operation. */
+  to: string
+  /** Transition action (`created` / `assigned` / `submitted` / ...). */
+  action: string
+  /** Operation time as ISO-8601. */
+  at: string
+  /** Trigger source (`human-api` / `bot-mcp` / `system`), when recorded. */
+  source?: string
+  /** Actor kind (`human` / `bot` / `system`), when recorded. */
+  actorType?: string
+  /** Actor employee or bot id, when recorded. */
+  actorId?: string
+  /** Transition note, when recorded. */
+  note?: string
+  /** Status after the operation; absent on history entries written before this field existed. */
+  status?: string
+}
+
 /** One task from the cloud `work_items` queue, projected for the console. */
 export interface TaskSummary {
   /** Task id. */
   id: string
   /** Task kind: `requirement` or `task`. */
   type: string
+  /** Human-readable task number (for example `SEAGULL-A0001`), when recorded. */
+  number?: string
   /** Display title. */
   title: string
   /** Long description. */
@@ -50,6 +74,10 @@ export interface TaskSummary {
   dueAt?: string
   /** Creation time as ISO-8601. */
   createdAt?: string
+  /** Free-form task tags, when recorded. */
+  tags?: string[]
+  /** Status-transition history, when recorded. */
+  history?: TaskHistoryEntry[]
   /** Associated skill information. */
   skills?: TaskSkill[]
 }

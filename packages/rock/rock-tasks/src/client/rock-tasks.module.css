@@ -337,48 +337,6 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.records {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 40vh;
-  overflow-y: auto;
-}
-
-.recordList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.recordRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.recordText {
-  color: var(--dsw-alias-label-secondary);
-  font-size: 0.85em;
-  overflow-wrap: anywhere;
-  line-clamp: 3;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.recordTime {
-  margin-left: auto;
-  flex-shrink: 0;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 0.85em;
-  font-variant-numeric: tabular-nums;
-}
-
 /* ── Overview panel ── */
 
 .overview {
@@ -621,12 +579,6 @@
   padding: 4px 4px 8px 32px;
 }
 
-.rowField {
-  display: flex;
-  gap: 6px;
-  font-size: 0.85em;
-}
-
 .rowDesc {
   margin: 0;
   color: var(--dsw-alias-label-secondary);
@@ -640,10 +592,73 @@
 
 /* ── Detail modal ── */
 
+.detailModal {
+  width: min(560px, 100%);
+  max-height: 100%;
+}
+
+.detailModalContent {
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .detail {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.detailPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.detailGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 16px;
+}
+
+.detailField {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.detailFieldLabel {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 0.75em;
+}
+
+.detailFieldValue {
+  color: var(--dsw-alias-label-primary);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
+.detailFieldTags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.detailTitleRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.detailTitle {
+  margin: 0;
+  font-size: 1.05em;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
 }
 
 .detailBadges {
@@ -656,19 +671,86 @@
 .detailDesc {
   margin: 0;
   color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.detailFields {
+.detailSkills {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.recordsHeading {
-  font-size: 0.9em;
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.historyHead,
+.historyRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.historyHead {
+  padding-bottom: 4px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 0.75em;
+}
+
+.historyList {
+  list-style: none;
   margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.historyRow {
+  padding: 6px 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  font-size: 0.85em;
+}
+
+.historyRow:last-child {
+  border-bottom: none;
+}
+
+.historyOperation {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.historyActor {
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.historyAction {
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.historyStatus {
+  display: flex;
+  min-width: 0;
+}
+
+.historyTime {
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.historyNote {
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
 }
 
 /* ── List view (grid table) ── */
