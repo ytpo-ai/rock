@@ -300,8 +300,40 @@ describe('RockTasksController orchestration', () => {
     await controller.pollOrchestration()
     expect(creates).toHaveLength(1)
 
-    // After the execution turn ends (still in-progress), the next poll relaunches.
+    // The delegator shell's turn ends while the fire-and-forget subagent is still
+    // executing in the background; the binding must survive so the next poll does
+    // NOT relaunch a duplicate session for the same still-in-progress task.
     ctx.emit('session/event', { id: execution.sessionId } as Session, { type: 'turn/end', seq: 2, time: 0, data: { reason: { kind: 'completed' } } } as SessionEvent)
+    await controller.pollOrchestration()
+    expect(creates).toHaveLength(1)
+  })
+
+  it('releases the execution binding only when the task leaves in-progress', async () => {
+    const tasks: TaskJson[] = [{ ...inProgressTask }]
+    const { controller, ctx, creates } = await mountController({
+      tasks,
+      claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a', model: 'bot-model' }],
+      assistants: [{ agentBotId: 'assistant-a', no: 'B9001', model: 'assistant-model' }],
+      bots: [],
+    })
+
+    await controller.pollOrchestration()
+    expect(creates).toHaveLength(1)
+    const execution = creates[0]!
+
+    // Fire-and-forget dispatch: the shell turn ends, but the task stays in-progress
+    // and the binding holds, so no relaunch happens.
+    ctx.emit('session/event', { id: execution.sessionId } as Session, { type: 'turn/end', seq: 2, time: 0, data: { reason: { kind: 'completed' } } } as SessionEvent)
+    await controller.pollOrchestration()
+    expect(creates).toHaveLength(1)
+
+    // The task leaves in-progress (bot completed) → the binding is released.
+    tasks.splice(0, tasks.length, { ...inProgressTask, status: 'bot-completed' })
+    await controller.pollOrchestration()
+    expect(creates).toHaveLength(1)
+
+    // It returns to in-progress (reprocess) → a fresh execution session is allowed.
+    tasks.splice(0, tasks.length, { ...inProgressTask })
     await controller.pollOrchestration()
     expect(creates).toHaveLength(2)
   })

@@ -560,31 +560,35 @@ export default class RockTasksController extends TypertRemoteService {
     }
   }
 
-  /** Clear single-flight/task session bindings when a tracked turn ends. */
+  /**
+   * Release the single-flight orchestration binding when its turn ends.
+   *
+   * Execution-session bindings (`taskSessions`) are deliberately NOT released
+   * here. The thin-relay delegation tool is fire-and-forget: the delegator
+   * shell's turn ends right after it dispatches the subagent, while the real
+   * execution keeps running in the background (its result arrives later as a
+   * completion notice). Releasing on `turn/end` would let the next poll
+   * re-launch a fresh session for a still-in-progress task every interval,
+   * accumulating orphaned executor sessions. The binding is instead released by
+   * {@link pollOrchestration} once the task leaves `in-progress`.
+   */
   private trackActiveSession(sessionId: string, event: SessionEvent): void {
     if (event.type !== 'turn/end') return
     if (this.orchestrationSessionId !== undefined && sessionId === this.orchestrationSessionId) {
       this.orchestrationSessionId = undefined
       this.ctx.logger.info(`rock-tasks: orchestration session ended session=${sessionId}`)
     }
-    for (const [taskId, taskSessionId] of this.taskSessions) {
-      if (taskSessionId === sessionId) {
-        this.taskSessions.delete(taskId)
-        break
-      }
-    }
   }
 
-  /** Clear tracked bindings when a session is disposed. */
+  /**
+   * Release the single-flight orchestration binding when a session is disposed.
+   * Execution-session bindings are kept: a disposed delegator shell does not
+   * imply the fire-and-forget subagent finished, and the task-status cleanup in
+   * {@link pollOrchestration} is the authoritative release point.
+   */
   private forgetSession(sessionId: string): void {
     if (this.orchestrationSessionId !== undefined && sessionId === this.orchestrationSessionId) {
       this.orchestrationSessionId = undefined
-    }
-    for (const [taskId, taskSessionId] of this.taskSessions) {
-      if (taskSessionId === sessionId) {
-        this.taskSessions.delete(taskId)
-        break
-      }
     }
   }
 
