@@ -16,8 +16,8 @@ describe('botMayRunTask', () => {
 
 describe('botSelectionBlock', () => {
   it('returns unbound for a bot without an execution tool, regardless of project', () => {
-    expect(botSelectionBlock({ toolType: undefined, projectId: 'proj-a' }, 'proj-a')).toBe('unbound')
-    expect(botSelectionBlock({ toolType: undefined }, undefined)).toBe('unbound')
+    expect(botSelectionBlock({ projectId: 'proj-a' }, 'proj-a')).toBe('unbound')
+    expect(botSelectionBlock({}, undefined)).toBe('unbound')
   })
 
   it('returns other-project for a bound bot that does not own the task', () => {
@@ -27,8 +27,8 @@ describe('botSelectionBlock', () => {
 
   it('returns undefined for a selectable bot (global or matching project)', () => {
     expect(botSelectionBlock({ toolType: 'codex', projectId: 'proj-a' }, 'proj-a')).toBeUndefined()
-    expect(botSelectionBlock({ toolType: 'codex', projectId: undefined }, 'proj-a')).toBeUndefined()
+    expect(botSelectionBlock({ toolType: 'codex' }, 'proj-a')).toBeUndefined()
     expect(botSelectionBlock({ toolType: 'codex', projectId: '' }, 'proj-a')).toBeUndefined()
-    expect(botSelectionBlock({ toolType: 'codex', projectId: undefined }, undefined)).toBeUndefined()
+    expect(botSelectionBlock({ toolType: 'codex' }, undefined)).toBeUndefined()
   })
 })

@@ -53,14 +53,14 @@ export function buildOrchestrationPrompt(input: OrchestrationPromptInput): strin
     '## 编排规则',
     '1. 先调用 `builtin.agent.bot.list` 获取权威 bot 清单（含 id / name / no / capabilitySet / projectId / isActive / claimed / activeSessions）。',
     '2. 待执行任务（status=pending）：',
-    '   - 规则 A（已填 executorId）：仅当该 bot 已认领（claimed=true）+ active + 项目归属匹配 + 活跃会话 < 3 + 同 plan 无其它 in-progress 时派发；不通过则本轮跳过并记录原因，不要改派其它 bot。',
+    '   - 规则 A（已填 executorId）：仅当该 bot 已认领（claimed=true）+ active + 项目归属匹配 + 活跃会话 < 3 + 同 groupSlug 无其它 in-progress 时派发；不通过则本轮跳过并记录原因，不要改派其它 bot。',
     '   - 规则 B（assignee 已填、executorId 空）：从已认领 + active + 有执行绑定的 bot 中按任务内容 ↔ capabilitySet 语义匹配。',
     '   - 规则 C（项目任务）：优先同 projectId 的项目专属 bot，其次全局 bot，排除绑到其它项目的 bot；全局任务只接受全局 bot。',
     '   - 派发调用：`builtin.work.task.update` `{ taskId, mode: "assign", executorId }`。',
     '3. 待核验任务（status=bot-completed）：调用 `builtin.work.task.show` `{ taskId, includeEvents: true }`，读取完结证明（history 中 `action=bot-completed` 的 note / `completionNote`）与任务工作记录（`events` 的 tool.call/tool.result 轨迹），对照任务要求核验（不要只信自述）：',
     '   - 真完成 → `builtin.work.task.update` `{ taskId, mode: "transition", status: "awaiting-review" }`；',
     '   - 未完成 → `builtin.work.task.update` `{ taskId, mode: "reprocess", note: "<具体打回原因与待办>" }`（打回 in-progress 并保留原执行 bot）。',
-    '4. 硬约束（后端强制兜底）：每 bot 活跃任务会话 ≤ 3；同 planId 仅 1 个 in-progress（其余本轮挂起）；未认领/非 active/跨项目 bot 不可派发。被后端拒绝的指派不要重试，记录原因并继续。',
+    '4. 硬约束（后端强制兜底）：每 bot 活跃任务会话 ≤ 3；同 groupSlug 仅 1 个 in-progress（其余本轮挂起）；未认领/非 active/跨项目 bot 不可派发。被后端拒绝的指派不要重试，记录原因并继续。',
     '5. 只做派发与核验，不要亲自执行任务内容。处理完毕后输出简要汇总：已派发（任务 → bot）、已提交验收、已打回（原因）、本轮跳过（原因）。',
     '',
     `## 待处理任务（${input.tasks.length}）`,
@@ -84,7 +84,7 @@ function formatTask(task: TaskSummary, index: number, projectName: Map<string, s
     ? '无'
     : `${projectName.get(task.projectId) ?? task.projectId} (${task.projectId})`
   lines.push(`   - project: ${project}`)
-  if (task.planId !== undefined) lines.push(`   - planId: ${task.planId}`)
+  if (task.groupSlug !== undefined) lines.push(`   - groupSlug: ${task.groupSlug}`)
   if (task.assignee !== undefined) lines.push(`   - assignee: ${task.assignee}`)
   lines.push(`   - executorId: ${task.executorId.length > 0 ? task.executorId : '未指定'}`)
   if (task.priority !== undefined) lines.push(`   - priority: ${task.priority}`)

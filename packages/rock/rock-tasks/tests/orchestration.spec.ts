@@ -16,7 +16,7 @@ interface TaskJson {
   status: string
   executorId: string
   projectId?: string
-  planId?: string
+  groupSlug?: string
   assignee?: string
 }
 
@@ -155,7 +155,7 @@ const pendingTask: TaskJson = {
   status: 'pending',
   executorId: '',
   projectId: 'proj-a',
-  planId: 'plan-1',
+  groupSlug: 'group-1',
   assignee: 'emp-a',
 }
 
@@ -175,15 +175,15 @@ describe('orchestration helpers', () => {
     expect(tasksAwaitingLaunch(tasks).map(task => task.id)).toEqual(['i1'])
   })
 
-  it('builds a prompt with the task list, plan id, candidate bots, and rules', () => {
+  it('builds a prompt with the task list, group slug, candidate bots, and rules', () => {
     const prompt = buildOrchestrationPrompt({
-      tasks: [taskSummary({ projectId: 'proj-a', planId: 'plan-7', assignee: 'emp-a', description: 'Implement feature' })],
+      tasks: [taskSummary({ projectId: 'proj-a', groupSlug: 'group-7', assignee: 'emp-a', description: 'Implement feature' })],
       bots: [{ id: 'bot-1', name: 'Coder', no: 'B0005', source: 'claimed', projectId: 'proj-a', toolType: 'codex', model: 'gpt-5' }],
       projects: [{ id: 'proj-a', name: 'Project A', slug: 'project-a' }],
     })
     expect(prompt).toContain('待处理任务（1）')
     expect(prompt).toContain('taskId: task-1')
-    expect(prompt).toContain('planId: plan-7')
+    expect(prompt).toContain('groupSlug: group-7')
     expect(prompt).toContain('Project A (proj-a)')
     expect(prompt).toContain('Coder (id=bot-1, no=B0005')
     expect(prompt).toContain('builtin.agent.bot.list')
@@ -230,7 +230,7 @@ describe('RockTasksController orchestration', () => {
     })
     expect(followups).toHaveLength(1)
     expect(followups[0]!.text).toContain('taskId: task-1')
-    expect(followups[0]!.text).toContain('planId: plan-1')
+    expect(followups[0]!.text).toContain('groupSlug: group-1')
     expect(followups[0]!.text).toContain('Coder (id=bot-project')
 
     const calls = fetchMock.mock.calls as Array<[RequestInfo | URL, RequestInit | undefined]>

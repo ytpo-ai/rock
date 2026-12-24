@@ -48,6 +48,7 @@ export function summaryFrom(raw: unknown): TaskSummary | null {
     ...(typeof t.projectId === 'string' ? { projectId: t.projectId } : {}),
     ...(typeof t.parentId === 'string' ? { parentId: t.parentId } : {}),
     ...(typeof t.planId === 'string' ? { planId: t.planId } : {}),
+    ...(typeof t.groupSlug === 'string' ? { groupSlug: t.groupSlug } : {}),
     ...(typeof t.isBlocked === 'boolean' ? { isBlocked: t.isBlocked } : {}),
     ...(typeof t.blockReason === 'string' ? { blockReason: t.blockReason } : {}),
     ...(typeof t.priority === 'string' ? { priority: t.priority } : {}),
