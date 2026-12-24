@@ -36,6 +36,9 @@
       "path": "../../../packages/util/brand"
     },
     {
+      "path": "../../../packages/mcp/mcp-client"
+    },
+    {
       "path": "../rock-bot-manager"
     }
   ]

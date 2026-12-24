@@ -42,7 +42,7 @@ import { JsonFileBindingStore, JsonFileBotStore, JsonFileDeploymentStore } from 
 import { activeBotIdsFrom } from './tasks.ts'
 import { presetForToolType } from './tool-preset.ts'
 import { buildUnifiedBots, resolveBotToolType } from './unify.ts'
-import type { BotDebugState, BotDeployState, BotDeploymentRow, BotDefinition, BotInput, BotModelInfo, BotRow, BotTestResult, DeploySkill, LlmProxyChecklist } from './types.ts'
+import type { AssistantControlState, BotDebugState, BotDeployState, BotDeploymentRow, BotDefinition, BotInput, BotModelInfo, BotRow, BotTestResult, DeploySkill, LlmProxyChecklist } from './types.ts'
 
 export { presetForToolType } from './tool-preset.ts'
 export type * from './types.ts'
@@ -302,6 +302,24 @@ export default class RockBotController extends TypertRemoteService {
     const inventory = this.optionalInventory()
     if (inventory === undefined) return []
     return installedToolIds(await inventory.listTools(), inventory.detectState().statuses)
+  }
+
+  /** Dedicated-assistant control state (MCP + auto-assign toggles), delegated to rock-tasks. */
+  @Remote
+  getAssistantControl(): AssistantControlState {
+    return this.rockTasksControl().getAssistantControl()
+  }
+
+  /** Enable/disable the assistant's MCP tools (delegated to rock-tasks). */
+  @Remote
+  async setAssistantMcpEnabled(enabled: boolean): Promise<AssistantControlState> {
+    return this.rockTasksControl().setAssistantMcpEnabled(enabled)
+  }
+
+  /** Enable/disable auto-dispatch (delegated to rock-tasks; requires MCP first). */
+  @Remote
+  async setAutoAssignEnabled(enabled: boolean): Promise<AssistantControlState> {
+    return this.rockTasksControl().setAutoAssignEnabled(enabled)
   }
 
   /**
@@ -895,6 +913,23 @@ export default class RockBotController extends TypertRemoteService {
     return this.ctx.get('rockProjects') as {
       ensureProjectFile(projectId: string): void
     } | undefined
+  }
+
+  /** The rock-tasks assistant-control surface, structurally typed to avoid a package cycle. */
+  private rockTasksControl(): {
+    getAssistantControl(): AssistantControlState
+    setAssistantMcpEnabled(enabled: boolean): Promise<AssistantControlState>
+    setAutoAssignEnabled(enabled: boolean): Promise<AssistantControlState>
+  } {
+    const tasks = this.ctx.get('rockTasks') as {
+      getAssistantControl(): AssistantControlState
+      setAssistantMcpEnabled(enabled: boolean): Promise<AssistantControlState>
+      setAutoAssignEnabled(enabled: boolean): Promise<AssistantControlState>
+    } | undefined
+    if (tasks === undefined) {
+      throw new RemoteError('rockBots/rockTasksUnavailable', 'rock-tasks service is not mounted', {})
+    }
+    return tasks
   }
 
   /** Resolve a cloud bot's name + 工号 + model summary from the identity service, or undefined. */

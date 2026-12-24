@@ -92,6 +92,14 @@ export type BotInput = Omit<BotDefinition, 'id'> & { id?: string }
 /** Where a managed bot comes from in the unified panel (D-036). */
 export type BotSource = 'claimed' | 'local' | 'assistant'
 
+/** Dedicated-assistant control state (MCP tools + auto-assign toggles, PLAN-0308). */
+export interface AssistantControlState {
+  /** Whether the assistant's Seagull MCP tools are mounted into its sessions. */
+  mcpEnabled: boolean
+  /** Whether the orchestration poller auto-dispatches pending/bot-completed tasks. */
+  autoAssignEnabled: boolean
+}
+
 /** One unified bot row the management panel renders, regardless of source. */
 export interface BotRow {
   /** Stable bot id (agent bot id for claimed/assistant, local id for local). */
@@ -297,5 +305,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'rockBots/unbound': Record<string, never>
     /** The supplied bot fields failed validation. */
     'rockBots/invalid': Record<string, never>
+    /** The rock-tasks service is not mounted, so the assistant control is unavailable. */
+    'rockBots/rockTasksUnavailable': Record<string, never>
   }
 }

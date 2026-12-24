@@ -12,7 +12,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TagTone } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
-  BotDebugState, BotDefinition, BotDeployState, BotDeploymentRow, BotInput, BotLlm, BotReasoning, BotRow, BotSource,
+  AssistantControlState, BotDebugState, BotDefinition, BotDeployState, BotDeploymentRow, BotInput, BotLlm, BotReasoning, BotRow, BotSource,
   BotTestResult, LlmProxyChecklist, WireProtocol,
 } from '@ytpo-ai/rock-bot-manager/types'
 import { BindToolDialog } from './BindToolDialog.tsx'
@@ -91,6 +91,9 @@ export interface RockBotManagerSectionInjected {
     deploymentState(): Promise<RemoteResult<BotDeployState>>
     deployBot(id: string, wireProtocol?: string, deployMcp?: boolean): Promise<RemoteResult<void>>
     deployAll(): Promise<RemoteResult<void>>
+    getAssistantControl(): Promise<RemoteResult<AssistantControlState>>
+    setAssistantMcpEnabled(enabled: boolean): Promise<RemoteResult<AssistantControlState>>
+    setAutoAssignEnabled(enabled: boolean): Promise<RemoteResult<AssistantControlState>>
   }
   openSession: (sessionId: string) => void
 }
@@ -150,6 +153,8 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
   const [syncing, setSyncing] = useState(false)
   const [pendingDeploy, setPendingDeploy] = useState<{ kind: 'all' } | { kind: 'bot'; id: string } | null>(null)
   const [deployError, setDeployError] = useState('')
+  const [assistantControl, setAssistantControl] = useState<AssistantControlState>({ mcpEnabled: false, autoAssignEnabled: false })
+  const [controlBusy, setControlBusy] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -167,6 +172,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
       else setDeploymentsFailed(true)
     })
     void remote.deploymentState().then((result) => { if (!cancelled && result.ok) setDeployState(result.value) })
+    void remote.getAssistantControl().then((result) => { if (!cancelled && result.ok) setAssistantControl(result.value) })
     return () => { cancelled = true }
   }, [remote])
 
@@ -401,6 +407,24 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
       setDebugStarting(null)
       if (result.ok) setDebug(result.value)
       else showToast(result.error.code === 'rockBots/unbound' ? t('debug.unbound') : result.error.message, false)
+    })
+  }
+
+  const toggleMcp = (enabled: boolean): void => {
+    setControlBusy(true)
+    void remote.setAssistantMcpEnabled(enabled).then((result) => {
+      setControlBusy(false)
+      if (result.ok) setAssistantControl(result.value)
+      else showToast(result.error.message, false)
+    })
+  }
+
+  const toggleAutoAssign = (enabled: boolean): void => {
+    setControlBusy(true)
+    void remote.setAutoAssignEnabled(enabled).then((result) => {
+      setControlBusy(false)
+      if (result.ok) setAssistantControl(result.value)
+      else showToast(result.error.message, false)
     })
   }
 
@@ -813,6 +837,11 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
           onDebug={() => { runDebug(detailBot.id) }}
           onEdit={() => { openEdit(detailBot) }}
           onDelete={() => { setDeleteTarget(detailBot) }}
+          mcpEnabled={assistantControl.mcpEnabled}
+          autoAssignEnabled={assistantControl.autoAssignEnabled}
+          controlBusy={controlBusy}
+          onToggleMcp={toggleMcp}
+          onToggleAutoAssign={toggleAutoAssign}
           onClose={() => { setDetailId(null) }}
         />
       )}

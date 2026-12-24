@@ -52,6 +52,8 @@ function renderDrawer(bot: BotRow, options: {
   deployedModel?: string
   deployedProtocol?: WireProtocol
   loadProxy?: () => Promise<LlmProxyChecklist | null>
+  mcpEnabled?: boolean
+  autoAssignEnabled?: boolean
 } = {}): void {
   const status = options.status ?? 'undeployed'
   const boundTool = bot.tool?.toolType
@@ -79,6 +81,11 @@ function renderDrawer(bot: BotRow, options: {
       onDebug={() => {}}
       onEdit={() => {}}
       onDelete={() => {}}
+      mcpEnabled={options.mcpEnabled ?? false}
+      autoAssignEnabled={options.autoAssignEnabled ?? false}
+      controlBusy={false}
+      onToggleMcp={() => {}}
+      onToggleAutoAssign={() => {}}
       onClose={() => {}}
     />,
   )
@@ -123,6 +130,20 @@ describe('BotDetailDrawer', () => {
     expect(screen.queryByText('debug')).toBeNull()
     expect(screen.queryByText('deploy.action')).toBeNull()
     expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.getByRole('switch', { name: 'assistant.mcp' })).toBeTruthy()
+    expect(screen.getByRole('switch', { name: 'assistant.autoAssign' })).toBeTruthy()
+  })
+
+  it('disables the auto-assign toggle until the MCP tools are enabled', () => {
+    renderDrawer(ASSISTANT)
+    const autoAssign = screen.getByRole('switch', { name: 'assistant.autoAssign' }) as HTMLButtonElement
+    expect(autoAssign.disabled).toBe(true)
+  })
+
+  it('enables the auto-assign toggle once the MCP tools are on', () => {
+    renderDrawer(ASSISTANT, { mcpEnabled: true })
+    const autoAssign = screen.getByRole('switch', { name: 'assistant.autoAssign' }) as HTMLButtonElement
+    expect(autoAssign.disabled).toBe(false)
   })
 
   it('shows the redeploy action once the bot is deployed', () => {
