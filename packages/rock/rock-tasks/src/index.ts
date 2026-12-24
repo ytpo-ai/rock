@@ -30,6 +30,12 @@ import { TaskArchiveStore } from './work-records.ts'
 import type { ArchivedTaskSummary, RockOverview, TaskBot, TaskSummary, TaskWorkRecord } from './types.ts'
 import { foldOverview, type OverviewAdapterLog } from './overview.ts'
 import { botMayRunTask } from './project-token.ts'
+import {
+  ORCHESTRATION_SESSION_PREFIX,
+  buildOrchestrationPrompt,
+  orchestrationTasks,
+  tasksAwaitingLaunch,
+} from './orchestration.ts'
 
 export type * from './types.ts'
 export { botMayRunTask, botSelectionBlock } from './project-token.ts'
@@ -47,6 +53,13 @@ interface TaskSkillBody {
 /** Interval between project-list syncs (mirrors gateway projects into the workspace). */
 const PROJECT_SYNC_INTERVAL_MS = 60_000
 
+/** Interval between orchestration polls (default 60s; `0` disables the poller). */
+const DEFAULT_ORCHESTRATION_INTERVAL_MS = 60_000
+
+/** Preset/provider used by the exclusive-assistant orchestration session. */
+const ASSISTANT_PRESET = 'assistant'
+const ASSISTANT_PROVIDER = 'seagull-cloud'
+
 /** Deployment-owned gateway facts; patchable from cordis.yml. */
 export interface Config {
   /** Full tasks endpoint URL (no query). */
@@ -55,6 +68,8 @@ export interface Config {
   employeeId: string
   /** Durable archive index file path. */
   indexPath?: string
+  /** Interval between orchestration polls in milliseconds (default 60000; `0` disables). */
+  orchestrationIntervalMs?: number
 }
 
 /** Remote service carrying the projected task queue. */
@@ -64,11 +79,15 @@ export default class RockTasksController extends TypertRemoteService {
     tasksUrl: z.string().default(''),
     employeeId: z.string().min(1).default(''),
     indexPath: z.string().min(1),
+    orchestrationIntervalMs: z.number().default(DEFAULT_ORCHESTRATION_INTERVAL_MS),
   })
 
   private readonly config: Config
   private readonly records: TaskArchiveStore
   private projects: Array<{ id: string; name: string; slug?: string }> = []
+  private orchestrationSessionId: SessionId | undefined
+  private orchestrationPolling = false
+  private readonly taskSessions = new Map<string, SessionId>()
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'rockTasks')
@@ -95,18 +114,29 @@ export default class RockTasksController extends TypertRemoteService {
     ctx.effect(() => {
       if (workspace === undefined) return () => {}
       let timer: ReturnType<typeof setInterval> | undefined
+      let orchestrationTimer: ReturnType<typeof setInterval> | undefined
+      const orchestrationIntervalMs = config.orchestrationIntervalMs ?? DEFAULT_ORCHESTRATION_INTERVAL_MS
       const dispose = workspace.onReady(() => {
         void this.syncProjects()
         timer = setInterval(() => { void this.syncProjects() }, PROJECT_SYNC_INTERVAL_MS)
         timer.unref()
+        if (orchestrationIntervalMs > 0) {
+          orchestrationTimer = setInterval(() => { void this.pollOrchestration() }, orchestrationIntervalMs)
+          orchestrationTimer.unref()
+        }
       })
       return () => {
         dispose()
         if (timer !== undefined) clearInterval(timer)
+        if (orchestrationTimer !== undefined) clearInterval(orchestrationTimer)
       }
-    }, 'rock-tasks: workspace-ready syncProjects interval')
+    }, 'rock-tasks: workspace-ready syncProjects + orchestration intervals')
     ctx.on('session/event', (session: Session, event: SessionEvent) => {
       this.records.record(String(session.id), event)
+      this.trackActiveSession(String(session.id), event)
+    })
+    ctx.on('session/disposed', (session: Session) => {
+      this.forgetSession(String(session.id))
     })
   }
 
@@ -189,7 +219,8 @@ export default class RockTasksController extends TypertRemoteService {
     this.requireBotProjectAuth(botId)
     const assigned = await this.postTaskAction(taskId, botId, 'run')
     try {
-      await this.launchSession(botId, assigned)
+      const sessionId = await this.launchSession(botId, assigned)
+      this.taskSessions.set(taskId, sessionId)
     } catch (error) {
       throw new RemoteError(
         'rockTasks/launchFailed',
@@ -386,6 +417,149 @@ export default class RockTasksController extends TypertRemoteService {
     }
   }
 
+  /**
+   * Run one orchestration poll round (timer entrypoint; also callable directly for
+   * diagnostics/tests). Auto-launches execution sessions for in-progress tasks that
+   * have no active session, then launches the exclusive-assistant orchestration
+   * session when pending/bot-completed tasks exist (single-flight).
+   */
+  async pollOrchestration(): Promise<void> {
+    if (this.orchestrationPolling) return
+    const url = this.resolveTasksUrl()
+    const employeeId = this.resolveEmployeeId()
+    if (url.length === 0 || employeeId.length === 0) return
+    this.orchestrationPolling = true
+    try {
+      const tasks = await this.fetchTasks()
+      // Drop session bindings whose task left in-progress (completed/reprocessed).
+      const inProgressIds = new Set(tasks.filter(task => task.status === 'in-progress').map(task => task.id))
+      for (const taskId of [...this.taskSessions.keys()]) {
+        if (!inProgressIds.has(taskId)) this.taskSessions.delete(taskId)
+      }
+      for (const task of tasksAwaitingLaunch(tasks)) {
+        if (this.taskSessions.has(task.id)) continue
+        await this.autoLaunchTaskSession(task)
+      }
+      const pending = orchestrationTasks(tasks)
+      if (pending.length === 0) return
+      if (this.orchestrationSessionId !== undefined) return
+      await this.launchOrchestration(pending)
+    } catch (error) {
+      this.ctx.logger.warn(`rock-tasks: orchestration poll failed: ${messageOf(error)}`)
+    } finally {
+      this.orchestrationPolling = false
+    }
+  }
+
+  /** Launch the execution session for an in-progress task that has no active session. */
+  private async autoLaunchTaskSession(task: TaskSummary): Promise<void> {
+    const botId = task.executorId
+    try {
+      if (this.resolveToolType(botId) === undefined) {
+        this.ctx.logger.warn(`rock-tasks: auto-launch skipped task=${task.id}: bot "${botId}" has no execution backend`)
+        return
+      }
+      this.assertDispatchAllowed(task, botId)
+      this.requireBotProjectAuth(botId)
+      const sessionId = await this.launchSession(botId, task)
+      this.taskSessions.set(task.id, sessionId)
+      this.ctx.logger.info(`rock-tasks: auto-launched execution session ${String(sessionId)} for task=${task.id} bot=${botId}`)
+    } catch (error) {
+      this.ctx.logger.warn(`rock-tasks: auto-launch task=${task.id} bot=${botId} failed: ${messageOf(error)}`)
+    }
+  }
+
+  /** Launch the single-flight exclusive-assistant orchestration session with the task prompt. */
+  private async launchOrchestration(tasks: TaskSummary[]): Promise<void> {
+    const assistantId = this.resolveAssistantId()
+    if (assistantId === undefined) {
+      this.ctx.logger.warn('rock-tasks: no personal assistant claimed; skipping orchestration')
+      return
+    }
+    const agentPresets = this.ctx.get('agentPresets') as {
+      resolve(id: string): Promise<{ id: string }>
+      acquireScope(id: string): Promise<{ key: unknown } & AsyncDisposable>
+      mount(ctx: Context, id: string): Promise<unknown>
+    } | undefined
+    const agents = this.ctx.get('agents') as {
+      create(options: {
+        sessionId: SessionId
+        meta?: { agentPreset?: string }
+        agentOptions?: AgentOptions
+        setup?: (agentCtx: Context) => Promise<void>
+      }): Promise<{ agent: { followup(message: unknown): void } }>
+    } | undefined
+    if (agentPresets === undefined) throw new Error('agentPresets service unavailable')
+    if (agents === undefined) throw new Error('agents service unavailable')
+
+    const sessionId = brandString<SessionId>(`${ORCHESTRATION_SESSION_PREFIX}${randomUUID()}`)
+    // Claim the single-flight slot before awaiting so overlapping polls cannot double-launch.
+    this.orchestrationSessionId = sessionId
+    try {
+      const preset = await agentPresets.resolve(ASSISTANT_PRESET)
+      await using scope = await agentPresets.acquireScope(preset.id)
+      void scope
+      const workspace = this.ctx.get('rockWorkspace') as { rootPath(): string | null } | undefined
+      const cwd = workspace?.rootPath() ?? null
+      const agentOptions: AgentOptions = {
+        provider: ASSISTANT_PROVIDER,
+        model: this.resolveBotModel(assistantId),
+        agentId: assistantId,
+      }
+      const handle = await agents.create({
+        sessionId,
+        meta: { agentPreset: preset.id, ...(cwd === null ? {} : { cwd }) },
+        agentOptions,
+        setup: async (agentCtx) => {
+          await agentPresets.mount(agentCtx, preset.id)
+        },
+      })
+      if (cwd !== null) {
+        await this.attachToWorkspace(String(sessionId), cwd)
+      }
+      const bots = await this.listBots()
+      handle.agent.followup(createUserMessage({
+        content: [{ type: 'text', text: buildOrchestrationPrompt({ tasks, bots, projects: this.listProjects() }) }],
+        source: { kind: 'user' },
+      }))
+      this.ctx.logger.info(`rock-tasks: launched orchestration session ${String(sessionId)} for ${tasks.length} task(s)`)
+      await this.registerSession(assistantId, String(sessionId)).catch((error: unknown) => {
+        this.ctx.logger.warn(`rock-tasks: orchestration session registration failed for ${String(sessionId)}: ${messageOf(error)}`)
+      })
+    } catch (error) {
+      if (this.orchestrationSessionId === sessionId) this.orchestrationSessionId = undefined
+      this.ctx.logger.warn(`rock-tasks: orchestration launch failed: ${messageOf(error)}`)
+    }
+  }
+
+  /** Clear single-flight/task session bindings when a tracked turn ends. */
+  private trackActiveSession(sessionId: string, event: SessionEvent): void {
+    if (event.type !== 'turn/end') return
+    if (this.orchestrationSessionId !== undefined && sessionId === this.orchestrationSessionId) {
+      this.orchestrationSessionId = undefined
+      this.ctx.logger.info(`rock-tasks: orchestration session ended session=${sessionId}`)
+    }
+    for (const [taskId, taskSessionId] of this.taskSessions) {
+      if (taskSessionId === sessionId) {
+        this.taskSessions.delete(taskId)
+        break
+      }
+    }
+  }
+
+  /** Clear tracked bindings when a session is disposed. */
+  private forgetSession(sessionId: string): void {
+    if (this.orchestrationSessionId !== undefined && sessionId === this.orchestrationSessionId) {
+      this.orchestrationSessionId = undefined
+    }
+    for (const [taskId, taskSessionId] of this.taskSessions) {
+      if (taskSessionId === sessionId) {
+        this.taskSessions.delete(taskId)
+        break
+      }
+    }
+  }
+
   /** Fetch one employee-visible task from the cloud queue before dispatching it. */
   private async fetchTask(taskId: string): Promise<TaskSummary | null> {
     const tasks = await this.fetchTasks()
@@ -393,7 +567,7 @@ export default class RockTasksController extends TypertRemoteService {
   }
 
   /** Launch the bot's thin-relay session and submit the task as its first message. */
-  private async launchSession(botId: string, task: TaskSummary): Promise<void> {
+  private async launchSession(botId: string, task: TaskSummary): Promise<SessionId> {
     const toolType = this.resolveToolType(botId)
     if (toolType === undefined) throw new Error(`bot "${botId}" has no execution backend`)
     const presetId = presetForToolType(toolType)
@@ -487,6 +661,7 @@ export default class RockTasksController extends TypertRemoteService {
     await this.registerSession(botId, String(sessionId), task.id).catch((error: unknown) => {
       this.ctx.logger.warn(`rock-tasks: session registration failed for ${sessionId}: ${messageOf(error)}`)
     })
+    return sessionId
   }
 
   /**
@@ -519,7 +694,7 @@ export default class RockTasksController extends TypertRemoteService {
   }
 
   /** Register the launched DSH session (sessionId → bot + taskId) so the gateway can validate reported events and link them to the task. */
-  private async registerSession(botId: string, sessionId: string, taskId: string): Promise<void> {
+  private async registerSession(botId: string, sessionId: string, taskId?: string): Promise<void> {
     const url = this.resolveTasksUrl()
     const employeeId = this.resolveEmployeeId()
     if (url.length === 0 || employeeId.length === 0) return
@@ -532,7 +707,7 @@ export default class RockTasksController extends TypertRemoteService {
         'content-type': 'application/json',
         ...(key ? { authorization: `Bearer ${key}` } : {}),
       },
-      body: JSON.stringify({ employeeId, agentBotId: botId, sessionId, taskId }),
+      body: JSON.stringify({ employeeId, agentBotId: botId, sessionId, ...(taskId === undefined ? {} : { taskId }) }),
     })
     if (!response.ok) throw new Error(`register session failed HTTP ${response.status}`)
   }

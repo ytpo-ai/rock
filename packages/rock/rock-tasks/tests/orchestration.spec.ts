@@ -1,0 +1,297 @@
+import { Context } from '@deepseek-ai/cordis'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import RockTasksController from '../src/index.ts'
+import { buildOrchestrationPrompt, orchestrationTasks, tasksAwaitingLaunch } from '../src/orchestration.ts'
+import type { TaskSummary } from '../src/types.ts'
+
+interface TaskJson {
+  id: string
+  type: string
+  title: string
+  description: string
+  status: string
+  executorId: string
+  projectId?: string
+  planId?: string
+  assignee?: string
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input
+  return input instanceof URL ? input.href : input.url
+}
+
+function taskSummary(overrides: Partial<TaskSummary> = {}): TaskSummary {
+  return {
+    id: 'task-1',
+    type: 'task',
+    title: 'Ship it',
+    description: 'Do it',
+    status: 'pending',
+    executorId: '',
+    ...overrides,
+  }
+}
+
+async function mountController(options: {
+  tasks: TaskJson[]
+  claims?: ReadonlyArray<{ agentBotId: string; no?: string; projectId?: string; model?: string }>
+  assistants?: ReadonlyArray<{ agentBotId: string; no?: string; model?: string }>
+  bots?: Array<Record<string, unknown>>
+  orchestrationIntervalMs?: number
+}): Promise<{
+  controller: RockTasksController
+  ctx: Context
+  followups: Array<{ sessionId: string; text: string }>
+  creates: Array<{ sessionId: string; agentOptions: Record<string, unknown>; preset: string }>
+  resolvedPresets: string[]
+  fetchMock: ReturnType<typeof vi.fn>
+}> {
+  const root = await mkdtemp(join(tmpdir(), 'rock-tasks-orchestration-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const currentTasks = options.tasks
+  const followups: Array<{ sessionId: string; text: string }> = []
+  const creates: Array<{ sessionId: string; agentOptions: Record<string, unknown>; preset: string }> = []
+  const resolvedPresets: string[] = []
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = urlOf(input)
+    const method = init?.method ?? 'GET'
+    if (url.includes('/projects')) {
+      return jsonResponse({ code: 0, message: 'success', data: { projects: [{ id: 'proj-a', name: 'Project A', slug: 'project-a' }] } })
+    }
+    if (url.endsWith('/skills')) return jsonResponse([])
+    if (method === 'POST' && url.endsWith('/sessions')) return jsonResponse({ ok: true })
+    if (method === 'POST' && url.endsWith('/run')) {
+      const task = currentTasks[0]!
+      return jsonResponse({ code: 0, message: 'success', data: { ...task, status: 'in-progress' } })
+    }
+    if (method === 'GET' && url.includes('/tasks')) {
+      return jsonResponse({ code: 0, message: 'success', data: { tasks: currentTasks } })
+    }
+    throw new Error(`unexpected fetch ${method} ${url}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  onTestFinished(() => { vi.unstubAllGlobals() })
+
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  ctx.provide('sessions', {})
+  ctx.provide('rockWorkspace', {
+    resolveTaskPath: (taskId: string, projectId?: string | null) => projectId
+      ? join(root, 'projects', projectId, '.seagull', 'tasks', `${taskId}.jsonl`)
+      : join(root, '.seagull', 'tasks', `${taskId}.jsonl`),
+    rootPath: () => root,
+    rockDataDir: () => join(root, '.rock'),
+    onReady: (listener: () => void) => { listener(); return () => {} },
+    resolveProjectDir: (projectId: string) => join(root, 'projects', projectId),
+    syncProjects: () => {},
+  })
+  ctx.provide('seagullIdentity', {
+    getClaims: () => options.claims ?? [],
+    getAssistants: () => options.assistants ?? [],
+    toolBindingOf: () => 'codex',
+    modelOf: (id: string) => {
+      const model = [...(options.claims ?? []), ...(options.assistants ?? [])].find(item => item.agentBotId === id)?.model
+      return model ?? 'seagull-relay'
+    },
+    reasoningOf: () => undefined,
+  })
+  ctx.provide('rockProjects', {
+    resolveProjectAuth: () => ({ enabled: true, botAuthKey: 'sk-proj-key' }),
+    ensureProjectFile: () => {},
+  })
+  ctx.provide('rockBots', {
+    listBotsUnified: async () => options.bots ?? [],
+  })
+  ctx.provide('agentPresets', {
+    resolve: async (id: string) => {
+      resolvedPresets.push(id)
+      return { id }
+    },
+    acquireScope: async () => ({ key: 'scope', [Symbol.asyncDispose]: async () => {} }),
+    mount: async () => {},
+  })
+  ctx.provide('agents', {
+    create: async (createOptions: { sessionId: string; meta?: { agentPreset?: string }; agentOptions: Record<string, unknown> }) => {
+      creates.push({
+        sessionId: createOptions.sessionId,
+        agentOptions: createOptions.agentOptions,
+        preset: createOptions.meta?.agentPreset ?? '',
+      })
+      return {
+        agent: {
+          followup: (message: { content: Array<{ text?: string }> }) => {
+            followups.push({ sessionId: createOptions.sessionId, text: message.content[0]?.text ?? '' })
+          },
+        },
+      }
+    },
+  })
+  await ctx.plugin(RockTasksController, {
+    tasksUrl: 'http://gateway.test/v1/connectors/gateway/tasks',
+    employeeId: 'employee-a',
+    indexPath: join(root, '.rock', 'archive-index.json'),
+    ...(options.orchestrationIntervalMs === undefined ? {} : { orchestrationIntervalMs: options.orchestrationIntervalMs }),
+  })
+  return { controller: ctx.rockTasks, ctx, followups, creates, resolvedPresets, fetchMock }
+}
+
+const pendingTask: TaskJson = {
+  id: 'task-1',
+  type: 'task',
+  title: 'Ship it',
+  description: 'Do the project work',
+  status: 'pending',
+  executorId: '',
+  projectId: 'proj-a',
+  planId: 'plan-1',
+  assignee: 'emp-a',
+}
+
+const inProgressTask: TaskJson = { ...pendingTask, status: 'in-progress', executorId: 'bot-project' }
+
+describe('orchestration helpers', () => {
+  it('selects pending/bot-completed unblocked tasks and in-progress tasks with an executor', () => {
+    const tasks = [
+      taskSummary({ id: 'p1', status: 'pending' }),
+      taskSummary({ id: 'b1', status: 'bot-completed', executorId: 'bot-1' }),
+      taskSummary({ id: 'i1', status: 'in-progress', executorId: 'bot-2' }),
+      taskSummary({ id: 'i2', status: 'in-progress', executorId: '' }),
+      taskSummary({ id: 'd1', status: 'done', executorId: 'bot-3' }),
+      taskSummary({ id: 'x1', status: 'pending', isBlocked: true }),
+    ]
+    expect(orchestrationTasks(tasks).map(task => task.id)).toEqual(['p1', 'b1'])
+    expect(tasksAwaitingLaunch(tasks).map(task => task.id)).toEqual(['i1'])
+  })
+
+  it('builds a prompt with the task list, plan id, candidate bots, and rules', () => {
+    const prompt = buildOrchestrationPrompt({
+      tasks: [taskSummary({ projectId: 'proj-a', planId: 'plan-7', assignee: 'emp-a', description: 'Implement feature' })],
+      bots: [{ id: 'bot-1', name: 'Coder', no: 'B0005', source: 'claimed', projectId: 'proj-a', toolType: 'codex', model: 'gpt-5' }],
+      projects: [{ id: 'proj-a', name: 'Project A', slug: 'project-a' }],
+    })
+    expect(prompt).toContain('待处理任务（1）')
+    expect(prompt).toContain('taskId: task-1')
+    expect(prompt).toContain('planId: plan-7')
+    expect(prompt).toContain('Project A (proj-a)')
+    expect(prompt).toContain('Coder (id=bot-1, no=B0005')
+    expect(prompt).toContain('builtin.agent.bot.list')
+    expect(prompt).toContain('mode: "assign"')
+    expect(prompt).toContain('mode: "reprocess"')
+    expect(prompt).toContain('活跃任务会话 ≤ 3')
+  })
+})
+
+describe('RockTasksController orchestration', () => {
+  it('auto-launches the exclusive-assistant session for pending tasks (single-flight + turn/end releases)', async () => {
+    const { controller, ctx, creates, followups, resolvedPresets, fetchMock, ...rest } = await mountController({
+      tasks: [pendingTask],
+      claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a', model: 'bot-model' }],
+      assistants: [{ agentBotId: 'assistant-a', no: 'B9001', model: 'assistant-model' }],
+      bots: [{ id: 'bot-project', name: 'Coder', no: 'B0005', source: 'claimed', projectId: 'proj-a', projectName: 'Project A', tool: { toolType: 'codex' } }],
+    })
+    void rest
+
+    await controller.pollOrchestration()
+
+    expect(resolvedPresets).toContain('assistant')
+    expect(creates).toHaveLength(1)
+    const orchestration = creates[0]!
+    expect(orchestration.sessionId.startsWith('assistant-orchestration-')).toBe(true)
+    expect(orchestration.preset).toBe('assistant')
+    expect(orchestration.agentOptions).toMatchObject({
+      provider: 'seagull-cloud',
+      model: 'assistant-model',
+      agentId: 'assistant-a',
+    })
+    expect(followups).toHaveLength(1)
+    expect(followups[0]!.text).toContain('taskId: task-1')
+    expect(followups[0]!.text).toContain('planId: plan-1')
+    expect(followups[0]!.text).toContain('Coder (id=bot-project')
+
+    const calls = fetchMock.mock.calls as Array<[RequestInfo | URL, RequestInit | undefined]>
+    const sessionRegistrations = calls
+      .filter(([input, init]) => urlOf(input).endsWith('/sessions') && init?.method === 'POST')
+      .map(([, init]) => JSON.parse(init?.body as string) as Record<string, unknown>)
+    expect(sessionRegistrations).toHaveLength(1)
+    expect(sessionRegistrations[0]).toMatchObject({ employeeId: 'employee-a', agentBotId: 'assistant-a', sessionId: orchestration.sessionId })
+    expect(sessionRegistrations[0]).not.toHaveProperty('taskId')
+
+    // Single-flight: a second poll while the orchestration session is active does not relaunch.
+    await controller.pollOrchestration()
+    expect(creates).toHaveLength(1)
+
+    // The orchestration turn ends (assistant finished) → next poll may orchestrate again.
+    ctx.emit('session/event', { id: orchestration.sessionId } as Session, { type: 'turn/end', seq: 1, time: 0, data: { reason: { kind: 'completed' } } } as SessionEvent)
+    await controller.pollOrchestration()
+    expect(creates).toHaveLength(2)
+  })
+
+  it('auto-launches the execution session for in-progress tasks with no active session', async () => {
+    const { controller, ctx, creates, followups, fetchMock } = await mountController({
+      tasks: [inProgressTask],
+      claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a', model: 'bot-model' }],
+      assistants: [{ agentBotId: 'assistant-a', no: 'B9001', model: 'assistant-model' }],
+      bots: [],
+    })
+
+    await controller.pollOrchestration()
+
+    expect(creates).toHaveLength(1)
+    const execution = creates[0]!
+    expect(execution.sessionId).toContain('assistant-a-')
+    expect(execution.agentOptions).toMatchObject({
+      agentId: 'assistant-a',
+      executionBotId: 'bot-project',
+      model: 'assistant-model',
+    })
+    expect(followups).toHaveLength(1)
+    expect(followups[0]!.text).toContain('Ship it')
+    expect(followups[0]!.text).toContain('taskId: task-1')
+
+    const calls = fetchMock.mock.calls as Array<[RequestInfo | URL, RequestInit | undefined]>
+    const sessionRegistrations = calls
+      .filter(([input, init]) => urlOf(input).endsWith('/sessions') && init?.method === 'POST')
+      .map(([, init]) => JSON.parse(init?.body as string) as Record<string, unknown>)
+    expect(sessionRegistrations).toHaveLength(1)
+    expect(sessionRegistrations[0]).toMatchObject({
+      employeeId: 'employee-a',
+      agentBotId: 'bot-project',
+      sessionId: execution.sessionId,
+      taskId: 'task-1',
+    })
+
+    // Already tracked: polling again does not relaunch the same in-progress task.
+    await controller.pollOrchestration()
+    expect(creates).toHaveLength(1)
+
+    // After the execution turn ends (still in-progress), the next poll relaunches.
+    ctx.emit('session/event', { id: execution.sessionId } as Session, { type: 'turn/end', seq: 2, time: 0, data: { reason: { kind: 'completed' } } } as SessionEvent)
+    await controller.pollOrchestration()
+    expect(creates).toHaveLength(2)
+  })
+
+  it('runs the orchestration poll on the configured interval', async () => {
+    const { creates } = await mountController({
+      tasks: [pendingTask],
+      assistants: [{ agentBotId: 'assistant-a', no: 'B9001', model: 'assistant-model' }],
+      orchestrationIntervalMs: 20,
+    })
+
+    await vi.waitFor(() => {
+      expect(creates.length).toBeGreaterThanOrEqual(1)
+    }, { timeout: 2_000 })
+    expect(creates[0]!.sessionId.startsWith('assistant-orchestration-')).toBe(true)
+  })
+})

@@ -40,6 +40,8 @@ export interface TaskSummary {
   projectId?: string
   /** Parent requirement id, when recorded. */
   parentId?: string
+  /** Plan id grouping tasks that must run serially, when recorded. */
+  planId?: string
   /** Priority (`low` / `medium` / `high`), when recorded. */
   priority?: string
   /** Due date as ISO-8601, when recorded. */
