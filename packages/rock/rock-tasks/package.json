@@ -65,7 +65,8 @@
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
-    "@ytpo-ai/rock-bot-manager": "workspace:*"
+    "@ytpo-ai/rock-bot-manager": "workspace:*",
+    "@deepseek-ai/dsh-mcp-client": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",

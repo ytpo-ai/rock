@@ -50,6 +50,8 @@ async function mountController(options: {
   assistants?: ReadonlyArray<{ agentBotId: string; no?: string; model?: string }>
   bots?: Array<Record<string, unknown>>
   orchestrationIntervalMs?: number
+  autoAssignEnabled?: boolean
+  mcpEnabled?: boolean
 }): Promise<{
   controller: RockTasksController
   ctx: Context
@@ -111,6 +113,11 @@ async function mountController(options: {
     resolveProjectAuth: () => ({ enabled: true, botAuthKey: 'sk-proj-key' }),
     ensureProjectFile: () => {},
   })
+  ctx.provide('rockLlmAdapter', {
+    isMcpEnabled: () => options.mcpEnabled !== false,
+    setMcpEnabled: () => {},
+    mountAssistantMcp: () => Promise.resolve(),
+  })
   ctx.provide('rockBots', {
     listBotsUnified: async () => options.bots ?? [],
   })
@@ -144,6 +151,9 @@ async function mountController(options: {
     indexPath: join(root, '.rock', 'archive-index.json'),
     ...(options.orchestrationIntervalMs === undefined ? {} : { orchestrationIntervalMs: options.orchestrationIntervalMs }),
   })
+  if (options.autoAssignEnabled === true) {
+    await ctx.rockTasks.setAutoAssignEnabled(true)
+  }
   return { controller: ctx.rockTasks, ctx, followups, creates, resolvedPresets, fetchMock }
 }
 
@@ -213,6 +223,7 @@ describe('RockTasksController orchestration', () => {
       claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a', model: 'bot-model' }],
       assistants: [{ agentBotId: 'assistant-a', no: 'B9001', model: 'assistant-model' }],
       bots: [{ id: 'bot-project', name: 'Coder', no: 'B0005', source: 'claimed', projectId: 'proj-a', projectName: 'Project A', tool: { toolType: 'codex' } }],
+      autoAssignEnabled: true,
     })
     void rest
 
@@ -302,6 +313,7 @@ describe('RockTasksController orchestration', () => {
       claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a', model: 'bot-model' }],
       assistants: [{ agentBotId: 'assistant-a', no: 'B9001', model: 'assistant-model' }],
       bots: [{ id: 'bot-project', name: 'Coder', no: 'B0005', source: 'claimed', projectId: 'proj-a', projectName: 'Project A', tool: { toolType: 'codex' } }],
+      autoAssignEnabled: true,
     })
 
     await controller.pollOrchestration()
@@ -332,6 +344,7 @@ describe('RockTasksController orchestration', () => {
       claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a', model: 'bot-model' }],
       assistants: [{ agentBotId: 'assistant-a', no: 'B9001', model: 'assistant-model' }],
       bots: [],
+      autoAssignEnabled: true,
     })
 
     await controller.pollOrchestration()
@@ -350,11 +363,30 @@ describe('RockTasksController orchestration', () => {
       tasks: [pendingTask],
       assistants: [{ agentBotId: 'assistant-a', no: 'B9001', model: 'assistant-model' }],
       orchestrationIntervalMs: 20,
+      autoAssignEnabled: true,
     })
 
     await vi.waitFor(() => {
       expect(creates.length).toBeGreaterThanOrEqual(1)
     }, { timeout: 2_000 })
     expect(creates[0]!.sessionId.startsWith('assistant-orchestration-')).toBe(true)
+  })
+
+  it('does not auto-orchestrate when auto-assign is off (default)', async () => {
+    const { controller, creates } = await mountController({
+      tasks: [pendingTask],
+      assistants: [{ agentBotId: 'assistant-a', no: 'B9001', model: 'assistant-model' }],
+    })
+
+    await controller.pollOrchestration()
+
+    expect(creates).toHaveLength(0)
+  })
+
+  it('setAutoAssignEnabled requires the assistant MCP tools first', async () => {
+    const { controller } = await mountController({ tasks: [], mcpEnabled: false })
+
+    await expect(controller.setAutoAssignEnabled(true)).rejects.toThrow('MCP')
+    expect(controller.getAutoAssignEnabled()).toBe(false)
   })
 })

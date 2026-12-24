@@ -21,6 +21,9 @@
       "path": "../../llm/llm"
     },
     {
+      "path": "../../../packages/mcp/mcp-client"
+    },
+    {
       "path": "../rock-log-store"
     }
   ]

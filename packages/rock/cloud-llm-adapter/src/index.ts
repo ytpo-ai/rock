@@ -34,10 +34,12 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { RotatingJsonlLog } from '@ytpo-ai/rock-log-store'
 import { CloudLlmAdapter } from './adapter.ts'
 import type { LlmRequestLog } from './types.ts'
+import { buildAssistantMcpConfig, mountAssistantMcp, type AssistantMcpConfig } from './assistant-mcp.ts'
 
 export const name = 'rock-cloud-llm-adapter'
 export const inject = ['llm', 'rockWorkspace']
@@ -45,6 +47,7 @@ export type * from './types.ts'
 
 const DEFAULT_MODEL = 'rock-model'
 const DEFAULT_LOG_FILE = 'llm-adapter-logs.jsonl'
+const DEFAULT_ASSISTANT_MCP_FILE = 'assistant-mcp.json'
 
 /** One provider route accepted from cordis.yml, mirroring `CloudProviderConfig`. */
 export interface ProviderConfig {
@@ -93,7 +96,36 @@ interface IdentityLike {
 
 /** Host-side surface exposed as `ctx.rockLlmAdapter` for the console's adapter log tab. */
 export class RockLlmAdapterService {
-  constructor(private readonly store: () => RotatingJsonlLog<LlmRequestLog> | undefined) {}
+  private mcpEnabled = false
+
+  constructor(
+    private readonly store: () => RotatingJsonlLog<LlmRequestLog> | undefined,
+    private readonly resolveAssistantMcp: () => AssistantMcpConfig | undefined,
+    private readonly saveMcpState: (enabled: boolean) => void,
+  ) {}
+
+  /** Whether the assistant's MCP tools are enabled. */
+  isMcpEnabled(): boolean {
+    return this.mcpEnabled
+  }
+
+  /** Enable/disable the assistant's MCP tools and persist the choice. */
+  setMcpEnabled(enabled: boolean): void {
+    this.mcpEnabled = enabled
+    this.saveMcpState(enabled)
+  }
+
+  /** Restore the persisted MCP toggle at workspace-ready (no re-save). */
+  restoreMcpEnabled(enabled: boolean): void {
+    this.mcpEnabled = enabled
+  }
+
+  /** Mount the assistant's MCP tools into an assistant session when enabled. */
+  async mountAssistantMcp(agentCtx: Context): Promise<void> {
+    if (!this.mcpEnabled) return
+    const config = this.resolveAssistantMcp()
+    if (config !== undefined) await mountAssistantMcp(agentCtx, config)
+  }
 
   /** The lazily-created log store, undefined before the workspace is ready. */
   private get logStore(): RotatingJsonlLog<LlmRequestLog> | undefined {
@@ -152,10 +184,37 @@ export function apply(ctx: Context, config: Config): void {
   )
   if (Object.keys(providers).length === 0) return
 
-  // The request log lives under `<workspace>/.rock`, so the store is created
-  // only once the workspace is initialized; requests before that are dropped.
-  const workspace = ctx.get('rockWorkspace') as { onReady(listener: () => void): () => void } | undefined
+  // The request log and assistant-MCP state live under `<workspace>/.rock`, so
+  // both are created only once the workspace is initialized.
+  const workspace = ctx.get('rockWorkspace') as { onReady(listener: () => void): () => void; rockDataDir(): string } | undefined
   let logStore: RotatingJsonlLog<LlmRequestLog> | undefined
+
+  const assistantMcpStatePath = (): string => {
+    if (workspace === undefined) throw new Error('rockWorkspace service unavailable')
+    return join(workspace.rockDataDir(), DEFAULT_ASSISTANT_MCP_FILE)
+  }
+
+  const resolveAssistantMcp = (): AssistantMcpConfig | undefined => {
+    const onboarding = ctx.get('rockOnboarding') as { getRecord(): { baseUrl: string; key: string } | null } | undefined
+    const record = onboarding?.getRecord()
+    if (record === undefined || record === null || record.baseUrl === '' || record.key === '') return undefined
+    const assistant = (ctx.get('seagullIdentity') as {
+      getAssistants(): readonly { agentBotId: string }[]
+    } | undefined)?.getAssistants()[0]
+    if (assistant === undefined) return undefined
+    return buildAssistantMcpConfig(record.baseUrl, record.key, assistant.agentBotId)
+  }
+
+  const saveMcpState = (enabled: boolean): void => {
+    if (workspace === undefined) return
+    try {
+      writeFileSync(assistantMcpStatePath(), JSON.stringify({ mcpEnabled: enabled }, null, 2))
+    } catch (error) {
+      ctx.logger.warn(`rock-cloud-llm-adapter: save assistant MCP state failed: ${messageOf(error)}`)
+    }
+  }
+
+  const service = new RockLlmAdapterService(() => logStore, resolveAssistantMcp, saveMcpState)
 
   ctx.effect(() => {
     if (workspace === undefined) return () => {}
@@ -168,10 +227,17 @@ export function apply(ctx: Context, config: Config): void {
         },
       })
       void logStore.load()
+      // Restore the persisted assistant MCP toggle (missing file keeps the default off).
+      try {
+        const parsed = JSON.parse(readFileSync(assistantMcpStatePath(), 'utf8')) as { mcpEnabled?: boolean }
+        if (typeof parsed.mcpEnabled === 'boolean') service.restoreMcpEnabled(parsed.mcpEnabled)
+      } catch {
+        // 首次运行无缓存 / 文件损坏：保持默认关闭。
+      }
     })
   }, 'rock-cloud-llm-adapter: workspace-ready log store')
 
-  ctx.provide('rockLlmAdapter', new RockLlmAdapterService(() => logStore))
+  ctx.provide('rockLlmAdapter', service)
 
   const adapter = new CloudLlmAdapter({
     providers,

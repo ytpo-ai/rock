@@ -401,6 +401,13 @@
   overflow-wrap: anywhere;
 }
 
+.assistantControls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
 .drawerAction {
   display: inline-flex;
   align-items: center;

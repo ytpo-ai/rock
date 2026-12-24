@@ -15,6 +15,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -88,6 +89,7 @@ export default class RockTasksController extends TypertRemoteService {
   private orchestrationSessionId: SessionId | undefined
   private orchestrationPolling = false
   private readonly taskSessions = new Map<string, SessionId>()
+  private autoAssignEnabled = false
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'rockTasks')
@@ -117,6 +119,7 @@ export default class RockTasksController extends TypertRemoteService {
       let orchestrationTimer: ReturnType<typeof setInterval> | undefined
       const orchestrationIntervalMs = config.orchestrationIntervalMs ?? DEFAULT_ORCHESTRATION_INTERVAL_MS
       const dispose = workspace.onReady(() => {
+        this.loadAssistantState()
         void this.syncProjects()
         timer = setInterval(() => { void this.syncProjects() }, PROJECT_SYNC_INTERVAL_MS)
         timer.unref()
@@ -199,6 +202,26 @@ export default class RockTasksController extends TypertRemoteService {
   @Remote
   getArchivedTask(taskId: string): { summary: ArchivedTaskSummary | null; records: TaskWorkRecord[] } {
     return this.records.getArchived(taskId)
+  }
+
+  /** Whether auto-dispatch is enabled. */
+  @Remote
+  getAutoAssignEnabled(): boolean {
+    return this.autoAssignEnabled
+  }
+
+  /** Enable/disable auto-dispatch; requires the assistant's MCP tools to be on first. */
+  @Remote
+  async setAutoAssignEnabled(enabled: boolean): Promise<boolean> {
+    if (enabled) {
+      const adapter = this.ctx.get('rockLlmAdapter') as { isMcpEnabled(): boolean } | undefined
+      if (adapter === undefined || !adapter.isMcpEnabled()) {
+        throw new RemoteError('rockTasks/autoAssignBlocked', 'start the assistant MCP tools before enabling automation', {})
+      }
+    }
+    this.autoAssignEnabled = enabled
+    this.saveAssistantState()
+    return this.autoAssignEnabled
   }
 
   /** Assign the task to a bot, launch its thin-relay session, and return the updated task. */
@@ -442,6 +465,8 @@ export default class RockTasksController extends TypertRemoteService {
       }
       const pending = orchestrationTasks(tasks)
       if (pending.length === 0) return
+      // 自动化关闭：本轮不自动派发/核验，仅保留任务拉取与执行会话恢复。
+      if (!this.autoAssignEnabled) return
       if (this.orchestrationSessionId !== undefined) return
       await this.launchOrchestration(pending)
     } catch (error) {
@@ -512,6 +537,9 @@ export default class RockTasksController extends TypertRemoteService {
         agentOptions,
         setup: async (agentCtx) => {
           await agentPresets.mount(agentCtx, preset.id)
+          await (this.ctx.get('rockLlmAdapter') as {
+            mountAssistantMcp(agentCtx: Context): Promise<void>
+          })?.mountAssistantMcp(agentCtx)
         },
       })
       if (cwd !== null) {
@@ -811,6 +839,35 @@ export default class RockTasksController extends TypertRemoteService {
     const baseUrl = onboarding?.getRecord()?.baseUrl
     if (baseUrl) return `${baseUrl}/v1/connectors/gateway/tasks`
     return this.config.tasksUrl
+  }
+
+  /** The auto-assign control state file under `<workspace>/.rock/assistant.json`. */
+  private assistantStatePath(): string {
+    const workspace = this.ctx.get('rockWorkspace') as { rockDataDir(): string } | undefined
+    return workspace === undefined ? '' : join(workspace.rockDataDir(), 'assistant.json')
+  }
+
+  /** Load persisted auto-assign state; a missing/corrupt file keeps the default off. */
+  private loadAssistantState(): void {
+    const path = this.assistantStatePath()
+    if (path === '') return
+    try {
+      const parsed = JSON.parse(readFileSync(path, 'utf8')) as { autoAssignEnabled?: boolean }
+      if (typeof parsed.autoAssignEnabled === 'boolean') this.autoAssignEnabled = parsed.autoAssignEnabled
+    } catch {
+      // 首次运行无缓存 / 文件损坏：保持默认关闭。
+    }
+  }
+
+  /** Persist the auto-assign state (best-effort; a failure only logs). */
+  private saveAssistantState(): void {
+    const path = this.assistantStatePath()
+    if (path === '') return
+    try {
+      writeFileSync(path, JSON.stringify({ autoAssignEnabled: this.autoAssignEnabled }, null, 2))
+    } catch (error) {
+      this.ctx.logger.warn(`rock-tasks: save auto-assign state failed: ${messageOf(error)}`)
+    }
   }
 }
 

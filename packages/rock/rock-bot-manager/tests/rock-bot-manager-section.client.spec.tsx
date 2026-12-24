@@ -86,6 +86,9 @@ function makeRemote(options: {
     })),
     deployBot: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
     deployAll: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
+    getAssistantControl: vi.fn(() => Promise.resolve({ ok: true as const, value: { mcpEnabled: false, autoAssignEnabled: false } })),
+    setAssistantMcpEnabled: vi.fn(() => Promise.resolve({ ok: true as const, value: { mcpEnabled: true, autoAssignEnabled: false } })),
+    setAutoAssignEnabled: vi.fn(() => Promise.resolve({ ok: true as const, value: { mcpEnabled: true, autoAssignEnabled: true } })),
   }
 }
 

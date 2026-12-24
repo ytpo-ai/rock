@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import {
   Button, IconCloseOutlineRegular, IconEditOutlineRegular, IconLinkOutlineRegular, IconPlayOutlineRegular,
   IconRefreshOutlineRegular, IconTrashOutlineRegular, IconUploadOutlineRegular,
-  Modal, SegmentedTabs, StateDot, Tag, type TagTone,
+  Modal, SegmentedTabs, StateDot, Switch, Tag, type TagTone,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { BotDebugState, BotDeploymentRow, BotRow, BotSource, LlmProxyChecklist } from '@ytpo-ai/rock-bot-manager/types'
 import { bindLockedReason, boundToolType, currentModelId, detailActions, modelChanged, supportsTools, type BotDeployStatus } from './bot-card-state.ts'
@@ -67,6 +67,16 @@ export interface BotDetailDrawerProps {
   onEdit: () => void
   /** Ask for deletion confirmation. */
   onDelete: () => void
+  /** Whether the assistant's MCP tools are enabled. */
+  mcpEnabled: boolean
+  /** Whether auto-dispatch is enabled (requires MCP tools). */
+  autoAssignEnabled: boolean
+  /** Whether an assistant-control write is in flight. */
+  controlBusy: boolean
+  /** Toggle the assistant's MCP tools. */
+  onToggleMcp: (enabled: boolean) => void
+  /** Toggle auto-dispatch. */
+  onToggleAutoAssign: (enabled: boolean) => void
   /** Close the drawer. */
   onClose: () => void
 }
@@ -88,6 +98,7 @@ export function BotDetailDrawer(props: BotDetailDrawerProps): ReactElement {
   const {
     t, bot, deployment, status, debug, deployLocked, deployBusy, debugBusy, loadProxy,
     onBind, onDeploy, onDebug, onEdit, onDelete, onClose,
+    mcpEnabled, autoAssignEnabled, controlBusy, onToggleMcp, onToggleAutoAssign,
   } = props
   const [tab, setTab] = useState<DetailTab>('basic')
   const [checklist, setChecklist] = useState<LlmProxyChecklist | null>(null)
@@ -258,7 +269,25 @@ export function BotDetailDrawer(props: BotDetailDrawerProps): ReactElement {
             )}
 
             {!supportsTools(bot) && (
-              <p className={css.detailHint}>{t('detail.assistantHint')}</p>
+              <section className={css.detailSection}>
+                <h3 className={css.detailSectionTitle}>{t('detail.section.assistant')}</h3>
+                <div className={css.assistantControls}>
+                  <Switch
+                    checked={mcpEnabled}
+                    onChange={onToggleMcp}
+                    disabled={controlBusy}
+                    label={t('assistant.mcp')}
+                  />
+                  <Switch
+                    checked={autoAssignEnabled}
+                    onChange={onToggleAutoAssign}
+                    disabled={controlBusy || !mcpEnabled}
+                    title={!mcpEnabled ? t('assistant.autoAssignLocked') : undefined}
+                    label={t('assistant.autoAssign')}
+                  />
+                </div>
+                <p className={css.detailHint}>{t('detail.assistantHint')}</p>
+              </section>
             )}
           </>
         ) : (
