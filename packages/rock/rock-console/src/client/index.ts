@@ -1,17 +1,24 @@
 /** Rock workbench console shell, browser half: default landing panel + Rock brand. */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { RockBrandName } from './RockBrandName.tsx'
+import { NS, en, zh } from './locales.ts'
+import type { RockConsoleKey } from './locales.ts'
+
+declare module '@deepseek-ai/dsh-client-ui-slots' {
+  interface LocaleNamespaceMap { 'rock-console': RockConsoleKey }
+}
 
 /** The panel the console opens on: the Rock overview panel. */
 const DEFAULT_PANEL = 'rock-overview' as MainPanelId
 
 /** Services required before the console shell runs. */
-export const inject = ['slots', 'layout']
+export const inject = ['slots', 'layout', 'locale']
 
 /**
  * Rock is text-only: the sidebar brand mark seat stays empty so the DSH whale
@@ -30,11 +37,13 @@ function RockBrandMark(_props: PropsRuntime<'sidebar.brand.mark'>): null {
  * @param ctx - browser plugin context.
  */
 export function apply(ctx: ClientContext): void {
+  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'rock-console: dictionaries')
   ctx.slots.inject('sidebar.brand.mark', () => ctx.slots.register({
     name: 'sidebar.brand.mark',
   }, RockBrandMark))
   ctx.slots.inject('sidebar.brand.name', () => ctx.slots.register({
     name: 'sidebar.brand.name',
+    locale: NS,
   }, RockBrandName))
   // Browser/window product title; "Rock" is a product proper noun.
   ctx.slots.inject('shell.productTitle', () => ctx.slots.register({

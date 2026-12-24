@@ -1,5 +1,6 @@
 /** Client helpers for the project card list: search filter and directory label. */
 import type { ProjectRow } from '@ytpo-ai/rock-project-manager/types'
+import type { RockProjectManagerKey } from './locales.ts'
 
 /**
  * Filter project rows by a case-insensitive contiguous substring over name,
@@ -22,9 +23,10 @@ export function filterProjects(projects: readonly ProjectRow[], query: string): 
  * Render a project's working-directory label: the absolute override path when
  * set, else the default directory as a path relative to the workspace root.
  * @param project - the project row.
+ * @param t - localized copy lookup for the relative-directory prefix.
  * @returns the display path for the card chip.
  */
-export function projectDirLabel(project: ProjectRow): string {
+export function projectDirLabel(project: ProjectRow, t: (key: RockProjectManagerKey) => string): string {
   if (project.hasOverride) return project.dir
-  return `projects/${project.slug?.trim() || project.id}`
+  return `${t('dir.pathPrefix')}${project.slug?.trim() || project.id}`
 }

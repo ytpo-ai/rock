@@ -233,7 +233,7 @@ export function ProjectsSection({ t, remote }: ProjectsSectionProps): ReactEleme
               </div>
 
               <div className={css.cardChips}>
-                <span className={css.cardChip} title={project.dir}>{projectDirLabel(project)}</span>
+                <span className={css.cardChip} title={project.dir}>{projectDirLabel(project, t)}</span>
               </div>
 
               <div className={css.cardFooter}>

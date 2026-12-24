@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { filterProjects, projectDirLabel } from '../src/client/filter.ts'
+import type { RockProjectManagerKey } from '../src/client/locales.ts'
 import type { ProjectRow } from '../src/types.ts'
+
+/** Minimal copy lookup: only the relative-directory prefix is exercised. */
+const t = (key: RockProjectManagerKey): string => key === 'dir.pathPrefix' ? 'projects/' : key
 
 /** Build a minimal panel row. */
 function row(id: string, name: string, slug?: string): ProjectRow {
@@ -32,11 +36,11 @@ describe('projectDirLabel', () => {
     const overridden: ProjectRow = {
       id: 'p1', name: 'Life Script', slug: 'life-script', dir: '/custom/life-script', defaultDir: '/root/projects/life-script', hasOverride: true, enabled: false,
     }
-    expect(projectDirLabel(overridden)).toBe('/custom/life-script')
+    expect(projectDirLabel(overridden, t)).toBe('/custom/life-script')
   })
 
   it('shows the default directory as a path relative to the workspace root', () => {
-    expect(projectDirLabel(row('p1', 'Life Script', 'life-script'))).toBe('projects/life-script')
-    expect(projectDirLabel(row('p2', '八字分析'))).toBe('projects/p2')
+    expect(projectDirLabel(row('p1', 'Life Script', 'life-script'), t)).toBe('projects/life-script')
+    expect(projectDirLabel(row('p2', '八字分析'), t)).toBe('projects/p2')
   })
 })
