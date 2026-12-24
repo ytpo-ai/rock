@@ -188,8 +188,21 @@ describe('orchestration helpers', () => {
     expect(prompt).toContain('Coder (id=bot-1, no=B0005')
     expect(prompt).toContain('builtin.agent.bot.list')
     expect(prompt).toContain('mode: "assign"')
+    expect(prompt).toContain('includeEvents: true')
+    expect(prompt).toContain('completionNote')
     expect(prompt).toContain('mode: "reprocess"')
     expect(prompt).toContain('活跃任务会话 ≤ 3')
+  })
+
+  it('labels bot-completed tasks for completion verification in the prompt', () => {
+    const prompt = buildOrchestrationPrompt({
+      tasks: [taskSummary({ id: 'b1', status: 'bot-completed', executorId: 'bot-1', title: 'Done?', description: 'Must do X' })],
+      bots: [],
+      projects: [],
+    })
+    expect(prompt).toContain('[bot-completed] Done?')
+    expect(prompt).toContain('status: "awaiting-review"')
+    expect(prompt).toContain('tool.call/tool.result')
   })
 })
 
@@ -280,6 +293,56 @@ describe('RockTasksController orchestration', () => {
     ctx.emit('session/event', { id: execution.sessionId } as Session, { type: 'turn/end', seq: 2, time: 0, data: { reason: { kind: 'completed' } } } as SessionEvent)
     await controller.pollOrchestration()
     expect(creates).toHaveLength(2)
+  })
+
+  it('auto-launches verification for bot-completed tasks and re-launches the same executor after reprocess', async () => {
+    const tasks: TaskJson[] = [{ ...pendingTask, status: 'bot-completed', executorId: 'bot-project' }]
+    const { controller, ctx, creates, followups } = await mountController({
+      tasks,
+      claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a', model: 'bot-model' }],
+      assistants: [{ agentBotId: 'assistant-a', no: 'B9001', model: 'assistant-model' }],
+      bots: [{ id: 'bot-project', name: 'Coder', no: 'B0005', source: 'claimed', projectId: 'proj-a', projectName: 'Project A', tool: { toolType: 'codex' } }],
+    })
+
+    await controller.pollOrchestration()
+
+    expect(creates).toHaveLength(1)
+    expect(creates[0]!.sessionId.startsWith('assistant-orchestration-')).toBe(true)
+    expect(followups[0]!.text).toContain('[bot-completed] Ship it')
+    expect(followups[0]!.text).toContain('includeEvents: true')
+    expect(followups[0]!.text).toContain('mode: "transition", status: "awaiting-review"')
+    expect(followups[0]!.text).toContain('mode: "reprocess"')
+
+    // Assistant verification fails → cloud reprocess keeps executorId and returns the task to in-progress.
+    tasks.splice(0, tasks.length, { ...tasks[0]!, status: 'in-progress' })
+    ctx.emit('session/event', { id: creates[0]!.sessionId } as Session, { type: 'turn/end', seq: 1, time: 0, data: { reason: { kind: 'completed' } } } as SessionEvent)
+    await controller.pollOrchestration()
+
+    expect(creates).toHaveLength(2)
+    const execution = creates[1]!
+    expect(execution.sessionId).not.toMatch(/^assistant-orchestration-/)
+    expect(execution.agentOptions).toMatchObject({ agentId: 'assistant-a', executionBotId: 'bot-project' })
+    expect(followups[1]!.text).toContain('Ship it')
+  })
+
+  it('stops orchestrating once verification moves the task to awaiting-review', async () => {
+    const tasks: TaskJson[] = [{ ...pendingTask, status: 'bot-completed', executorId: 'bot-project' }]
+    const { controller, ctx, creates } = await mountController({
+      tasks,
+      claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a', model: 'bot-model' }],
+      assistants: [{ agentBotId: 'assistant-a', no: 'B9001', model: 'assistant-model' }],
+      bots: [],
+    })
+
+    await controller.pollOrchestration()
+    expect(creates).toHaveLength(1)
+
+    // Assistant verification passes → awaiting-review; turn ends → nothing left to orchestrate.
+    tasks.splice(0, tasks.length, { ...tasks[0]!, status: 'awaiting-review' })
+    ctx.emit('session/event', { id: creates[0]!.sessionId } as Session, { type: 'turn/end', seq: 1, time: 0, data: { reason: { kind: 'completed' } } } as SessionEvent)
+    await controller.pollOrchestration()
+
+    expect(creates).toHaveLength(1)
   })
 
   it('runs the orchestration poll on the configured interval', async () => {
