@@ -146,6 +146,12 @@ describe('BotDetailDrawer', () => {
     expect(autoAssign.disabled).toBe(false)
   })
 
+  it('shows a visible label beside each assistant switch', () => {
+    renderDrawer(ASSISTANT)
+    expect(screen.getByText('assistant.mcp')).toBeTruthy()
+    expect(screen.getByText('assistant.autoAssign')).toBeTruthy()
+  })
+
   it('shows the redeploy action once the bot is deployed', () => {
     renderDrawer(CLAIMED, { status: 'deployed' })
     expect(screen.getByText('deploy.redeploy')).toBeTruthy()

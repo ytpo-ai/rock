@@ -39,6 +39,7 @@ function makeRemote(options: {
   bot?: Partial<BotRow>
   deployment?: Partial<BotDeploymentRow>
   deployState?: { running: boolean; total: number; done: number; current?: string; sessionId?: string }
+  assistantControl?: { mcpEnabled: boolean; autoAssignEnabled: boolean }
 }) {
   let bound = options.bound === true
   const unbound: BotRow = {
@@ -86,9 +87,18 @@ function makeRemote(options: {
     })),
     deployBot: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
     deployAll: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
-    getAssistantControl: vi.fn(() => Promise.resolve({ ok: true as const, value: { mcpEnabled: false, autoAssignEnabled: false } })),
-    setAssistantMcpEnabled: vi.fn(() => Promise.resolve({ ok: true as const, value: { mcpEnabled: true, autoAssignEnabled: false } })),
-    setAutoAssignEnabled: vi.fn(() => Promise.resolve({ ok: true as const, value: { mcpEnabled: true, autoAssignEnabled: true } })),
+    getAssistantControl: vi.fn(() => Promise.resolve({
+      ok: true as const,
+      value: options.assistantControl ?? { mcpEnabled: false, autoAssignEnabled: false },
+    })),
+    setAssistantMcpEnabled: vi.fn((enabled: boolean) => Promise.resolve({
+      ok: true as const,
+      value: { mcpEnabled: enabled, autoAssignEnabled: false },
+    })),
+    setAutoAssignEnabled: vi.fn((enabled: boolean) => Promise.resolve({
+      ok: true as const,
+      value: { mcpEnabled: true, autoAssignEnabled: enabled },
+    })),
   }
 }
 
@@ -205,5 +215,62 @@ describe('RockBotManagerSection deploy progress', () => {
 
     await screen.findByRole('progressbar')
     expect(screen.queryByRole('button', { name: 'progress.viewSession' })).toBeNull()
+  })
+})
+
+const ASSISTANT_BOT: BotRow = {
+  id: 'assistant-1',
+  name: 'Assistant',
+  source: 'assistant',
+  canRebind: false,
+  canDelete: false,
+  active: false,
+}
+
+describe('RockBotManagerSection assistant MCP confirmation', () => {
+  it('asks for confirmation before enabling MCP tools and applies on confirm', async () => {
+    const remote = makeRemote({ deployable: true, bot: ASSISTANT_BOT })
+    render(<RockBotManagerSection t={t} remote={remote} openSession={() => {}} {...standardProps} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
+    fireEvent.click(await screen.findByRole('switch', { name: 'assistant.mcp' }))
+
+    expect(await screen.findByText('assistant.mcpConfirm.enableTitle')).toBeTruthy()
+    expect(remote.setAssistantMcpEnabled).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'assistant.mcpConfirm.enable' }))
+    await waitFor(() => {
+      expect(remote.setAssistantMcpEnabled).toHaveBeenCalledWith(true)
+    })
+  })
+
+  it('warns before stopping MCP tools because it also disables auto-assign', async () => {
+    const remote = makeRemote({ deployable: true, bot: ASSISTANT_BOT, assistantControl: { mcpEnabled: true, autoAssignEnabled: false } })
+    render(<RockBotManagerSection t={t} remote={remote} openSession={() => {}} {...standardProps} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
+    fireEvent.click(await screen.findByRole('switch', { name: 'assistant.mcp' }))
+
+    expect(await screen.findByText('assistant.mcpConfirm.disableTitle')).toBeTruthy()
+    expect(remote.setAssistantMcpEnabled).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'assistant.mcpConfirm.disable' }))
+    await waitFor(() => {
+      expect(remote.setAssistantMcpEnabled).toHaveBeenCalledWith(false)
+    })
+  })
+
+  it('cancels the MCP confirmation without calling the remote', async () => {
+    const remote = makeRemote({ deployable: true, bot: ASSISTANT_BOT })
+    render(<RockBotManagerSection t={t} remote={remote} openSession={() => {}} {...standardProps} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
+    fireEvent.click(await screen.findByRole('switch', { name: 'assistant.mcp' }))
+
+    await screen.findByText('assistant.mcpConfirm.enableTitle')
+    fireEvent.click(screen.getByText('assistant.mcpConfirm.cancel'))
+
+    expect(remote.setAssistantMcpEnabled).not.toHaveBeenCalled()
+    expect(screen.queryByText('assistant.mcpConfirm.enableTitle')).toBeNull()
   })
 })

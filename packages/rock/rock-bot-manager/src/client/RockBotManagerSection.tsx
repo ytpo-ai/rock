@@ -155,6 +155,7 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
   const [deployError, setDeployError] = useState('')
   const [assistantControl, setAssistantControl] = useState<AssistantControlState>({ mcpEnabled: false, autoAssignEnabled: false })
   const [controlBusy, setControlBusy] = useState(false)
+  const [pendingMcpToggle, setPendingMcpToggle] = useState<boolean | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -411,12 +412,23 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
   }
 
   const toggleMcp = (enabled: boolean): void => {
+    setPendingMcpToggle(enabled)
+  }
+
+  const applyMcp = (enabled: boolean): void => {
     setControlBusy(true)
     void remote.setAssistantMcpEnabled(enabled).then((result) => {
       setControlBusy(false)
       if (result.ok) setAssistantControl(result.value)
       else showToast(result.error.message, false)
     })
+  }
+
+  const confirmMcpToggle = (): void => {
+    if (pendingMcpToggle === null) return
+    const enabled = pendingMcpToggle
+    setPendingMcpToggle(null)
+    applyMcp(enabled)
   }
 
   const toggleAutoAssign = (enabled: boolean): void => {
@@ -940,6 +952,25 @@ export function RockBotManagerSection({ t, remote, openSession }: RockBotManager
         >
           {deleteTarget.name}
         </Modal>
+      )}
+
+      {pendingMcpToggle !== null && (
+        <Modal
+          open
+          onClose={() => { setPendingMcpToggle(null) }}
+          title={pendingMcpToggle ? t('assistant.mcpConfirm.enableTitle') : t('assistant.mcpConfirm.disableTitle')}
+          {...(!pendingMcpToggle ? { tone: 'warning' as const } : {})}
+          description={pendingMcpToggle ? t('assistant.mcpConfirm.enableDescription') : t('assistant.mcpConfirm.disableDescription')}
+          closeLabel={t('assistant.mcpConfirm.cancel')}
+          footer={(
+            <>
+              <Button variant="ghost" onClick={() => { setPendingMcpToggle(null) }}>{t('assistant.mcpConfirm.cancel')}</Button>
+              <Button variant="primary" onClick={confirmMcpToggle}>
+                {pendingMcpToggle ? t('assistant.mcpConfirm.enable') : t('assistant.mcpConfirm.disable')}
+              </Button>
+            </>
+          )}
+        />
       )}
 
       {deployDialog && (

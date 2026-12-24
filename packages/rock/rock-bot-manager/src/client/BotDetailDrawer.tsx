@@ -272,19 +272,25 @@ export function BotDetailDrawer(props: BotDetailDrawerProps): ReactElement {
               <section className={css.detailSection}>
                 <h3 className={css.detailSectionTitle}>{t('detail.section.assistant')}</h3>
                 <div className={css.assistantControls}>
-                  <Switch
-                    checked={mcpEnabled}
-                    onChange={onToggleMcp}
-                    disabled={controlBusy}
-                    label={t('assistant.mcp')}
-                  />
-                  <Switch
-                    checked={autoAssignEnabled}
-                    onChange={onToggleAutoAssign}
-                    disabled={controlBusy || !mcpEnabled}
-                    title={!mcpEnabled ? t('assistant.autoAssignLocked') : undefined}
-                    label={t('assistant.autoAssign')}
-                  />
+                  <div className={css.assistantControlRow}>
+                    <span className={css.assistantControlLabel}>{t('assistant.mcp')}</span>
+                    <Switch
+                      checked={mcpEnabled}
+                      onChange={onToggleMcp}
+                      disabled={controlBusy}
+                      label={t('assistant.mcp')}
+                    />
+                  </div>
+                  <div className={css.assistantControlRow}>
+                    <span className={css.assistantControlLabel}>{t('assistant.autoAssign')}</span>
+                    <Switch
+                      checked={autoAssignEnabled}
+                      onChange={onToggleAutoAssign}
+                      disabled={controlBusy || !mcpEnabled}
+                      title={!mcpEnabled ? t('assistant.autoAssignLocked') : undefined}
+                      label={t('assistant.autoAssign')}
+                    />
+                  </div>
                 </div>
                 <p className={css.detailHint}>{t('detail.assistantHint')}</p>
               </section>

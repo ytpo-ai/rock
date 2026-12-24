@@ -408,6 +408,19 @@
   margin-bottom: 8px;
 }
 
+.assistantControlRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.assistantControlLabel {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .drawerAction {
   display: inline-flex;
   align-items: center;
