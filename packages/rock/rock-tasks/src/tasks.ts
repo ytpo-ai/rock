@@ -6,7 +6,7 @@
  *
  * @module @ytpo-ai/rock-tasks/tasks
  */
-import type { TaskSkill, TaskSummary } from './types.ts'
+import type { TaskHistoryEntry, TaskSkill, TaskSummary } from './types.ts'
 
 /** Project a parsed gateway body (`{ data: { tasks: [...] } }`) into typed summaries. */
 export function tasksFrom(body: unknown): TaskSummary[] {
@@ -36,9 +36,12 @@ export function summaryFrom(raw: unknown): TaskSummary | null {
   const id = typeof t.id === 'string' ? t.id : ''
   if (id.length === 0) return null
   const skills = parseTaskSkills(t)
+  const tags = parseTaskTags(t)
+  const history = parseTaskHistory(t)
   return {
     id,
     type: typeof t.type === 'string' ? t.type : '',
+    ...(typeof t.number === 'string' ? { number: t.number } : {}),
     title: typeof t.title === 'string' ? t.title : '',
     description: typeof t.description === 'string' ? t.description : '',
     status: typeof t.status === 'string' ? t.status : '',
@@ -54,6 +57,8 @@ export function summaryFrom(raw: unknown): TaskSummary | null {
     ...(typeof t.priority === 'string' ? { priority: t.priority } : {}),
     ...(typeof t.dueAt === 'string' ? { dueAt: t.dueAt } : {}),
     ...(typeof t.createdAt === 'string' ? { createdAt: t.createdAt } : {}),
+    ...(tags === undefined ? {} : { tags }),
+    ...(history === undefined ? {} : { history }),
     ...(skills === undefined ? {} : { skills }),
   }
 }
@@ -93,6 +98,50 @@ function parseTaskSkills(raw: Record<string, unknown>): TaskSkill[] | undefined 
     } else if (typeof entry === 'string') {
       rows.push({ id: entry, name: entry })
     }
+  }
+  return rows.length > 0 ? rows : undefined
+}
+
+/** Parse string tags from a raw task entry, dropping non-string and empty entries. */
+function parseTaskTags(raw: Record<string, unknown>): string[] | undefined {
+  const tags = raw.tags
+  if (!Array.isArray(tags)) return undefined
+  const rows: string[] = []
+  for (const tag of tags) {
+    if (typeof tag === 'string' && tag.length > 0) rows.push(tag)
+  }
+  return rows.length > 0 ? rows : undefined
+}
+
+/**
+ * Parse status-transition history from a raw task entry. Entries without
+ * string `from` / `to` / `action` / `at` are dropped; optional fields are
+ * copied only when they are strings.
+ */
+function parseTaskHistory(raw: Record<string, unknown>): TaskHistoryEntry[] | undefined {
+  const history = raw.history
+  if (!Array.isArray(history)) return undefined
+  const rows: TaskHistoryEntry[] = []
+  for (const entry of history) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const h = entry as Record<string, unknown>
+    if (
+      typeof h.from !== 'string'
+      || typeof h.to !== 'string'
+      || typeof h.action !== 'string'
+      || typeof h.at !== 'string'
+    ) continue
+    rows.push({
+      from: h.from,
+      to: h.to,
+      action: h.action,
+      at: h.at,
+      ...(typeof h.source === 'string' ? { source: h.source } : {}),
+      ...(typeof h.actorType === 'string' ? { actorType: h.actorType } : {}),
+      ...(typeof h.actorId === 'string' ? { actorId: h.actorId } : {}),
+      ...(typeof h.note === 'string' ? { note: h.note } : {}),
+      ...(typeof h.status === 'string' ? { status: h.status } : {}),
+    })
   }
   return rows.length > 0 ? rows : undefined
 }
