@@ -307,5 +307,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'rockBots/invalid': Record<string, never>
     /** The rock-tasks service is not mounted, so the assistant control is unavailable. */
     'rockBots/rockTasksUnavailable': Record<string, never>
+    /** The cloud-llm-adapter service is not mounted, so the assistant MCP control is unavailable. */
+    'rockBots/rockLlmAdapterUnavailable': Record<string, never>
   }
 }

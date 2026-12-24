@@ -26,7 +26,7 @@ import { createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { projectsFrom, taskFrom, tasksFrom } from './tasks.ts'
 import { presetForToolType } from '@ytpo-ai/rock-bot-manager'
-import type { AssistantControlState, BotRow } from '@ytpo-ai/rock-bot-manager'
+import type { BotRow } from '@ytpo-ai/rock-bot-manager'
 import { TaskArchiveStore } from './work-records.ts'
 import type { ArchivedTaskSummary, RockOverview, TaskBot, TaskSummary, TaskWorkRecord } from './types.ts'
 import { foldOverview, type OverviewAdapterLog } from './overview.ts'
@@ -37,7 +37,6 @@ import {
   orchestrationTasks,
   tasksAwaitingLaunch,
 } from './orchestration.ts'
-import { mountAssistantMcp, resolveAssistantMcpConfig } from './assistant-mcp.ts'
 
 export type * from './types.ts'
 export { botMayRunTask, botSelectionBlock } from './project-token.ts'
@@ -90,7 +89,7 @@ export default class RockTasksController extends TypertRemoteService {
   private orchestrationSessionId: SessionId | undefined
   private orchestrationPolling = false
   private readonly taskSessions = new Map<string, SessionId>()
-  private assistantState: AssistantControlState = { mcpEnabled: false, autoAssignEnabled: false }
+  private autoAssignEnabled = false
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'rockTasks')
@@ -205,33 +204,24 @@ export default class RockTasksController extends TypertRemoteService {
     return this.records.getArchived(taskId)
   }
 
-  /** Current dedicated-assistant control state (MCP + auto-assign toggles). */
+  /** Whether auto-dispatch is enabled. */
   @Remote
-  getAssistantControl(): AssistantControlState {
-    return { ...this.assistantState }
-  }
-
-  /** Enable/disable the assistant's MCP tools; disabling also turns auto-assign off. */
-  @Remote
-  async setAssistantMcpEnabled(enabled: boolean): Promise<AssistantControlState> {
-    this.assistantState = {
-      ...this.assistantState,
-      mcpEnabled: enabled,
-      ...(enabled ? {} : { autoAssignEnabled: false }),
-    }
-    this.saveAssistantState()
-    return { ...this.assistantState }
+  getAutoAssignEnabled(): boolean {
+    return this.autoAssignEnabled
   }
 
   /** Enable/disable auto-dispatch; requires the assistant's MCP tools to be on first. */
   @Remote
-  async setAutoAssignEnabled(enabled: boolean): Promise<AssistantControlState> {
-    if (enabled && !this.assistantState.mcpEnabled) {
-      throw new RemoteError('rockTasks/autoAssignBlocked', 'start the assistant MCP tools before enabling automation', {})
+  async setAutoAssignEnabled(enabled: boolean): Promise<boolean> {
+    if (enabled) {
+      const adapter = this.ctx.get('rockLlmAdapter') as { isMcpEnabled(): boolean } | undefined
+      if (adapter === undefined || !adapter.isMcpEnabled()) {
+        throw new RemoteError('rockTasks/autoAssignBlocked', 'start the assistant MCP tools before enabling automation', {})
+      }
     }
-    this.assistantState = { ...this.assistantState, autoAssignEnabled: enabled }
+    this.autoAssignEnabled = enabled
     this.saveAssistantState()
-    return { ...this.assistantState }
+    return this.autoAssignEnabled
   }
 
   /** Assign the task to a bot, launch its thin-relay session, and return the updated task. */
@@ -476,7 +466,7 @@ export default class RockTasksController extends TypertRemoteService {
       const pending = orchestrationTasks(tasks)
       if (pending.length === 0) return
       // 自动化关闭：本轮不自动派发/核验，仅保留任务拉取与执行会话恢复。
-      if (!this.assistantState.autoAssignEnabled) return
+      if (!this.autoAssignEnabled) return
       if (this.orchestrationSessionId !== undefined) return
       await this.launchOrchestration(pending)
     } catch (error) {
@@ -547,10 +537,9 @@ export default class RockTasksController extends TypertRemoteService {
         agentOptions,
         setup: async (agentCtx) => {
           await agentPresets.mount(agentCtx, preset.id)
-          if (this.assistantState.mcpEnabled) {
-            const mcpConfig = resolveAssistantMcpConfig(this.ctx)
-            if (mcpConfig !== undefined) await mountAssistantMcp(agentCtx, mcpConfig)
-          }
+          await (this.ctx.get('rockLlmAdapter') as {
+            mountAssistantMcp(agentCtx: Context): Promise<void>
+          })?.mountAssistantMcp(agentCtx)
         },
       })
       if (cwd !== null) {
@@ -852,36 +841,32 @@ export default class RockTasksController extends TypertRemoteService {
     return this.config.tasksUrl
   }
 
-  /** The assistant control state file under `<workspace>/.rock/assistant.json`. */
+  /** The auto-assign control state file under `<workspace>/.rock/assistant.json`. */
   private assistantStatePath(): string {
     const workspace = this.ctx.get('rockWorkspace') as { rockDataDir(): string } | undefined
     return workspace === undefined ? '' : join(workspace.rockDataDir(), 'assistant.json')
   }
 
-  /** Load persisted assistant control state; a missing/corrupt file keeps the defaults. */
+  /** Load persisted auto-assign state; a missing/corrupt file keeps the default off. */
   private loadAssistantState(): void {
     const path = this.assistantStatePath()
     if (path === '') return
     try {
-      const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<AssistantControlState>
-      if (typeof parsed.mcpEnabled === 'boolean') this.assistantState.mcpEnabled = parsed.mcpEnabled
-      if (typeof parsed.autoAssignEnabled === 'boolean') this.assistantState.autoAssignEnabled = parsed.autoAssignEnabled
-      if (this.assistantState.autoAssignEnabled && !this.assistantState.mcpEnabled) {
-        this.assistantState.autoAssignEnabled = false
-      }
+      const parsed = JSON.parse(readFileSync(path, 'utf8')) as { autoAssignEnabled?: boolean }
+      if (typeof parsed.autoAssignEnabled === 'boolean') this.autoAssignEnabled = parsed.autoAssignEnabled
     } catch {
       // 首次运行无缓存 / 文件损坏：保持默认关闭。
     }
   }
 
-  /** Persist the assistant control state (best-effort; a failure only logs). */
+  /** Persist the auto-assign state (best-effort; a failure only logs). */
   private saveAssistantState(): void {
     const path = this.assistantStatePath()
     if (path === '') return
     try {
-      writeFileSync(path, JSON.stringify(this.assistantState, null, 2))
+      writeFileSync(path, JSON.stringify({ autoAssignEnabled: this.autoAssignEnabled }, null, 2))
     } catch (error) {
-      this.ctx.logger.warn(`rock-tasks: save assistant state failed: ${messageOf(error)}`)
+      this.ctx.logger.warn(`rock-tasks: save auto-assign state failed: ${messageOf(error)}`)
     }
   }
 }

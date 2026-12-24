@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { RotatingJsonlLog } from '@ytpo-ai/rock-log-store'
 import { CloudLlmAdapter } from '../src/adapter.ts'
+import { buildAssistantMcpConfig } from '../src/assistant-mcp.ts'
 import { Config, enrichRequestLog, RockLlmAdapterService } from '../src/index.ts'
 import type { LlmRequestLog } from '../src/types.ts'
 
@@ -488,7 +489,7 @@ describe('RockLlmAdapterService', () => {
   it('pages request logs newest-first and scopes them to one bot', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'rock-adapter-log-'))
     const store = new RotatingJsonlLog<LlmRequestLog>({ path: join(dir, 'log.jsonl'), keyOf: log => log.agentBotId ?? '' })
-    const service = new RockLlmAdapterService(() => store)
+    const service = new RockLlmAdapterService(() => store, () => undefined, () => {})
     store.append({ ...ENTRY, timestamp: '1', agentBotId: 'bot-a' })
     store.append({ ...ENTRY, timestamp: '2', agentBotId: 'bot-b' })
     store.append({ ...ENTRY, timestamp: '3', agentBotId: 'bot-a' })
@@ -499,6 +500,49 @@ describe('RockLlmAdapterService', () => {
     await expect(service.logPage(0, 10, 'bot-a')).resolves.toMatchObject([{ timestamp: '3' }, { timestamp: '1' }])
     expect(service.recentLogs().map(log => log.timestamp)).toEqual(['3', '2', '1'])
     await rm(dir, { recursive: true, force: true })
+  })
+
+  it('toggles and persists the MCP state', () => {
+    let saved: boolean | undefined
+    const service = new RockLlmAdapterService(() => undefined, () => undefined, (enabled) => { saved = enabled })
+    expect(service.isMcpEnabled()).toBe(false)
+    service.setMcpEnabled(true)
+    expect(service.isMcpEnabled()).toBe(true)
+    expect(saved).toBe(true)
+  })
+
+  it('restores a persisted MCP state without re-saving', () => {
+    let saved = false
+    const service = new RockLlmAdapterService(() => undefined, () => undefined, () => { saved = true })
+    service.restoreMcpEnabled(true)
+    expect(service.isMcpEnabled()).toBe(true)
+    expect(saved).toBe(false)
+  })
+
+  it('mountAssistantMcp resolves only when enabled', async () => {
+    let resolved = false
+    const resolve = () => { resolved = true; return undefined }
+    const service = new RockLlmAdapterService(() => undefined, resolve, () => {})
+    await service.mountAssistantMcp({} as never)
+    expect(resolved).toBe(false)
+    service.setMcpEnabled(true)
+    await service.mountAssistantMcp({} as never)
+    expect(resolved).toBe(true)
+  })
+})
+
+describe('buildAssistantMcpConfig', () => {
+  it('builds the direct cloud MCP config', () => {
+    expect(buildAssistantMcpConfig('https://cloud.test', 'sk-connector-1', 'assistant-a')).toEqual({
+      transport: 'streamable-http',
+      serverName: 'seagull-assistant',
+      url: 'https://cloud.test/v1/bots/assistant-a/mcp',
+      headers: { authorization: 'Bearer sk-connector-1' },
+    })
+  })
+
+  it('strips a trailing slash from the base URL', () => {
+    expect(buildAssistantMcpConfig('https://cloud.test/', 'sk', 'a').url).toBe('https://cloud.test/v1/bots/a/mcp')
   })
 })
 

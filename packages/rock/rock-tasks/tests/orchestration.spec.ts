@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import RockTasksController from '../src/index.ts'
-import { resolveAssistantMcpConfig } from '../src/assistant-mcp.ts'
 import { buildOrchestrationPrompt, orchestrationTasks, tasksAwaitingLaunch } from '../src/orchestration.ts'
 import type { TaskSummary } from '../src/types.ts'
 
@@ -52,6 +51,7 @@ async function mountController(options: {
   bots?: Array<Record<string, unknown>>
   orchestrationIntervalMs?: number
   autoAssignEnabled?: boolean
+  mcpEnabled?: boolean
 }): Promise<{
   controller: RockTasksController
   ctx: Context
@@ -113,6 +113,11 @@ async function mountController(options: {
     resolveProjectAuth: () => ({ enabled: true, botAuthKey: 'sk-proj-key' }),
     ensureProjectFile: () => {},
   })
+  ctx.provide('rockLlmAdapter', {
+    isMcpEnabled: () => options.mcpEnabled !== false,
+    setMcpEnabled: () => {},
+    mountAssistantMcp: () => Promise.resolve(),
+  })
   ctx.provide('rockBots', {
     listBotsUnified: async () => options.bots ?? [],
   })
@@ -147,7 +152,6 @@ async function mountController(options: {
     ...(options.orchestrationIntervalMs === undefined ? {} : { orchestrationIntervalMs: options.orchestrationIntervalMs }),
   })
   if (options.autoAssignEnabled === true) {
-    await ctx.rockTasks.setAssistantMcpEnabled(true)
     await ctx.rockTasks.setAutoAssignEnabled(true)
   }
   return { controller: ctx.rockTasks, ctx, followups, creates, resolvedPresets, fetchMock }
@@ -380,42 +384,9 @@ describe('RockTasksController orchestration', () => {
   })
 
   it('setAutoAssignEnabled requires the assistant MCP tools first', async () => {
-    const { controller } = await mountController({ tasks: [] })
+    const { controller } = await mountController({ tasks: [], mcpEnabled: false })
 
     await expect(controller.setAutoAssignEnabled(true)).rejects.toThrow('MCP')
-    expect(controller.getAssistantControl().autoAssignEnabled).toBe(false)
-  })
-
-  it('setAssistantMcpEnabled(false) also turns auto-assign off', async () => {
-    const { controller } = await mountController({ tasks: [], autoAssignEnabled: true })
-
-    expect(controller.getAssistantControl()).toMatchObject({ mcpEnabled: true, autoAssignEnabled: true })
-    await controller.setAssistantMcpEnabled(false)
-    expect(controller.getAssistantControl()).toMatchObject({ mcpEnabled: false, autoAssignEnabled: false })
-  })
-})
-
-describe('assistant-mcp config', () => {
-  it('resolves the direct cloud MCP config from onboarding + identity', () => {
-    const ctx = new Context()
-    ctx.provide('rockOnboarding', { getRecord: () => ({ baseUrl: 'https://cloud.test', key: 'sk-connector-1', employeeId: 'emp-a' }) })
-    ctx.provide('seagullIdentity', { getAssistants: () => [{ agentBotId: 'assistant-a' }] })
-
-    expect(resolveAssistantMcpConfig(ctx)).toEqual({
-      transport: 'streamable-http',
-      serverName: 'seagull-assistant',
-      url: 'https://cloud.test/v1/bots/assistant-a/mcp',
-      headers: { authorization: 'Bearer sk-connector-1' },
-    })
-    ctx.fiber.dispose()
-  })
-
-  it('returns undefined when onboarding is missing', () => {
-    const ctx = new Context()
-    ctx.provide('rockOnboarding', { getRecord: () => null })
-    ctx.provide('seagullIdentity', { getAssistants: () => [{ agentBotId: 'assistant-a' }] })
-
-    expect(resolveAssistantMcpConfig(ctx)).toBeUndefined()
-    ctx.fiber.dispose()
+    expect(controller.getAutoAssignEnabled()).toBe(false)
   })
 })

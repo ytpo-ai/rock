@@ -304,22 +304,28 @@ export default class RockBotController extends TypertRemoteService {
     return installedToolIds(await inventory.listTools(), inventory.detectState().statuses)
   }
 
-  /** Dedicated-assistant control state (MCP + auto-assign toggles), delegated to rock-tasks. */
+  /** Dedicated-assistant control state (MCP + auto-assign toggles). */
   @Remote
   getAssistantControl(): AssistantControlState {
-    return this.rockTasksControl().getAssistantControl()
+    return {
+      mcpEnabled: this.rockLlmAdapterControl().isMcpEnabled(),
+      autoAssignEnabled: this.rockTasksControl().getAutoAssignEnabled(),
+    }
   }
 
-  /** Enable/disable the assistant's MCP tools (delegated to rock-tasks). */
+  /** Enable/disable the assistant's MCP tools; disabling also turns auto-assign off. */
   @Remote
   async setAssistantMcpEnabled(enabled: boolean): Promise<AssistantControlState> {
-    return this.rockTasksControl().setAssistantMcpEnabled(enabled)
+    this.rockLlmAdapterControl().setMcpEnabled(enabled)
+    if (!enabled) await this.rockTasksControl().setAutoAssignEnabled(false)
+    return this.getAssistantControl()
   }
 
-  /** Enable/disable auto-dispatch (delegated to rock-tasks; requires MCP first). */
+  /** Enable/disable auto-dispatch (requires the assistant MCP tools first). */
   @Remote
   async setAutoAssignEnabled(enabled: boolean): Promise<AssistantControlState> {
-    return this.rockTasksControl().setAutoAssignEnabled(enabled)
+    await this.rockTasksControl().setAutoAssignEnabled(enabled)
+    return this.getAssistantControl()
   }
 
   /**
@@ -915,21 +921,34 @@ export default class RockBotController extends TypertRemoteService {
     } | undefined
   }
 
-  /** The rock-tasks assistant-control surface, structurally typed to avoid a package cycle. */
+  /** The rock-tasks auto-assign surface, structurally typed to avoid a package cycle. */
   private rockTasksControl(): {
-    getAssistantControl(): AssistantControlState
-    setAssistantMcpEnabled(enabled: boolean): Promise<AssistantControlState>
-    setAutoAssignEnabled(enabled: boolean): Promise<AssistantControlState>
+    getAutoAssignEnabled(): boolean
+    setAutoAssignEnabled(enabled: boolean): Promise<boolean>
   } {
     const tasks = this.ctx.get('rockTasks') as {
-      getAssistantControl(): AssistantControlState
-      setAssistantMcpEnabled(enabled: boolean): Promise<AssistantControlState>
-      setAutoAssignEnabled(enabled: boolean): Promise<AssistantControlState>
+      getAutoAssignEnabled(): boolean
+      setAutoAssignEnabled(enabled: boolean): Promise<boolean>
     } | undefined
     if (tasks === undefined) {
       throw new RemoteError('rockBots/rockTasksUnavailable', 'rock-tasks service is not mounted', {})
     }
     return tasks
+  }
+
+  /** The cloud-llm-adapter assistant-MCP surface, structurally typed to avoid a package cycle. */
+  private rockLlmAdapterControl(): {
+    isMcpEnabled(): boolean
+    setMcpEnabled(enabled: boolean): void
+  } {
+    const adapter = this.ctx.get('rockLlmAdapter') as {
+      isMcpEnabled(): boolean
+      setMcpEnabled(enabled: boolean): void
+    } | undefined
+    if (adapter === undefined) {
+      throw new RemoteError('rockBots/rockLlmAdapterUnavailable', 'cloud-llm-adapter service is not mounted', {})
+    }
+    return adapter
   }
 
   /** Resolve a cloud bot's name + 工号 + model summary from the identity service, or undefined. */
