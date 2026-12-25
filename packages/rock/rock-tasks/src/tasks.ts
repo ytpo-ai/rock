@@ -115,8 +115,8 @@ function parseTaskTags(raw: Record<string, unknown>): string[] | undefined {
 
 /**
  * Parse status-transition history from a raw task entry. Entries without
- * string `from` / `to` / `action` / `at` are dropped; optional fields are
- * copied only when they are strings.
+ * string `action` / `at` are dropped; optional fields are copied only when
+ * they are strings. Legacy `from` / `to` fields are ignored.
  */
 function parseTaskHistory(raw: Record<string, unknown>): TaskHistoryEntry[] | undefined {
   const history = raw.history
@@ -125,15 +125,8 @@ function parseTaskHistory(raw: Record<string, unknown>): TaskHistoryEntry[] | un
   for (const entry of history) {
     if (typeof entry !== 'object' || entry === null) continue
     const h = entry as Record<string, unknown>
-    if (
-      typeof h.from !== 'string'
-      || typeof h.to !== 'string'
-      || typeof h.action !== 'string'
-      || typeof h.at !== 'string'
-    ) continue
+    if (typeof h.action !== 'string' || typeof h.at !== 'string') continue
     rows.push({
-      from: h.from,
-      to: h.to,
       action: h.action,
       at: h.at,
       ...(typeof h.source === 'string' ? { source: h.source } : {}),

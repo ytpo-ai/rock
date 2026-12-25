@@ -16,10 +16,6 @@ export interface TaskSkill {
 
 /** One status-transition record from the cloud work-queue API. */
 export interface TaskHistoryEntry {
-  /** Status before the operation. */
-  from: string
-  /** Status after the operation. */
-  to: string
   /** Transition action (`created` / `assigned` / `submitted` / ...). */
   action: string
   /** Operation time as ISO-8601. */
