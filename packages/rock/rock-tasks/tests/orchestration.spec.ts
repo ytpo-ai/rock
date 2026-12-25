@@ -5,7 +5,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import RockTasksController from '../src/index.ts'
-import { buildOrchestrationPrompt, orchestrationTasks, tasksAwaitingLaunch } from '../src/orchestration.ts'
+import {
+  buildDispatchPrompt,
+  buildVerifyPrompt,
+  tasksAwaitingDispatch,
+  tasksAwaitingLaunch,
+  tasksAwaitingVerification,
+} from '../src/orchestration.ts'
 import type { TaskSummary } from '../src/types.ts'
 
 interface TaskJson {
@@ -172,7 +178,7 @@ const pendingTask: TaskJson = {
 const inProgressTask: TaskJson = { ...pendingTask, status: 'in-progress', executorId: 'bot-project' }
 
 describe('orchestration helpers', () => {
-  it('selects pending/bot-completed unblocked tasks and in-progress tasks with an executor', () => {
+  it('splits pending dispatch selection, bot-completed verification selection, and in-progress launch', () => {
     const tasks = [
       taskSummary({ id: 'p1', status: 'pending' }),
       taskSummary({ id: 'b1', status: 'bot-completed', executorId: 'bot-1' }),
@@ -180,44 +186,36 @@ describe('orchestration helpers', () => {
       taskSummary({ id: 'i2', status: 'in-progress', executorId: '' }),
       taskSummary({ id: 'd1', status: 'done', executorId: 'bot-3' }),
       taskSummary({ id: 'x1', status: 'pending', isBlocked: true }),
+      taskSummary({ id: 'x2', status: 'bot-completed', executorId: 'bot-4', isBlocked: true }),
     ]
-    expect(orchestrationTasks(tasks).map(task => task.id)).toEqual(['p1', 'b1'])
+    expect(tasksAwaitingDispatch(tasks).map(task => task.id)).toEqual(['p1'])
+    expect(tasksAwaitingVerification(tasks).map(task => task.id)).toEqual(['b1'])
     expect(tasksAwaitingLaunch(tasks).map(task => task.id)).toEqual(['i1'])
   })
 
-  it('builds a prompt with the task list, group slug, candidate bots, and rules', () => {
-    const prompt = buildOrchestrationPrompt({
-      tasks: [taskSummary({ projectId: 'proj-a', groupSlug: 'group-7', assignee: 'emp-a', description: 'Implement feature' })],
-      bots: [{ id: 'bot-1', name: 'Coder', no: 'B0005', source: 'claimed', projectId: 'proj-a', toolType: 'codex', model: 'gpt-5' }],
-      projects: [{ id: 'proj-a', name: 'Project A', slug: 'project-a' }],
-    })
-    expect(prompt).toContain('待处理任务（1）')
-    expect(prompt).toContain('taskId: task-1')
-    expect(prompt).toContain('groupSlug: group-7')
-    expect(prompt).toContain('Project A (proj-a)')
-    expect(prompt).toContain('Coder (id=bot-1, no=B0005')
-    expect(prompt).toContain('builtin.agent.bot.list')
-    expect(prompt).toContain('mode: "assign"')
-    expect(prompt).toContain('includeEvents: true')
-    expect(prompt).toContain('completionNote')
-    expect(prompt).toContain('mode: "reprocess"')
-    expect(prompt).toContain('活跃任务会话 ≤ 3')
+  it('builds a minimal dispatch prompt naming the skill slug and skill_get only', () => {
+    const prompt = buildDispatchPrompt()
+    expect(prompt).toContain('rock-task-dispatch')
+    expect(prompt).toContain('skill_get')
+    expect(prompt).not.toContain('taskId')
+    expect(prompt).not.toContain('groupSlug')
+    expect(prompt).not.toContain('bot.list')
+    expect(prompt).not.toContain('mode: "assign"')
   })
 
-  it('labels bot-completed tasks for completion verification in the prompt', () => {
-    const prompt = buildOrchestrationPrompt({
-      tasks: [taskSummary({ id: 'b1', status: 'bot-completed', executorId: 'bot-1', title: 'Done?', description: 'Must do X' })],
-      bots: [],
-      projects: [],
-    })
-    expect(prompt).toContain('[bot-completed] Done?')
-    expect(prompt).toContain('status: "awaiting-review"')
-    expect(prompt).toContain('tool.call/tool.result')
+  it('builds a minimal verify prompt naming the skill slug and skill_get only', () => {
+    const prompt = buildVerifyPrompt()
+    expect(prompt).toContain('rock-task-verify')
+    expect(prompt).toContain('skill_get')
+    expect(prompt).not.toContain('taskId')
+    expect(prompt).not.toContain('completionNote')
+    expect(prompt).not.toContain('includeEvents')
+    expect(prompt).not.toContain('mode: "reprocess"')
   })
 })
 
 describe('RockTasksController orchestration', () => {
-  it('auto-launches the exclusive-assistant session for pending tasks (single-flight + turn/end releases)', async () => {
+  it('auto-launches the dispatch session for pending tasks (single-flight + turn/end releases)', async () => {
     const { controller, ctx, creates, followups, resolvedPresets, fetchMock, ...rest } = await mountController({
       tasks: [pendingTask],
       claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a', model: 'bot-model' }],
@@ -231,35 +229,79 @@ describe('RockTasksController orchestration', () => {
 
     expect(resolvedPresets).toContain('assistant')
     expect(creates).toHaveLength(1)
-    const orchestration = creates[0]!
-    expect(orchestration.sessionId.startsWith('assistant-orchestration-')).toBe(true)
-    expect(orchestration.preset).toBe('assistant')
-    expect(orchestration.agentOptions).toMatchObject({
+    const dispatch = creates[0]!
+    expect(dispatch.sessionId.startsWith('assistant-dispatch-')).toBe(true)
+    expect(dispatch.preset).toBe('assistant')
+    expect(dispatch.agentOptions).toMatchObject({
       provider: 'seagull-cloud',
       model: 'assistant-model',
       agentId: 'assistant-a',
     })
     expect(followups).toHaveLength(1)
-    expect(followups[0]!.text).toContain('taskId: task-1')
-    expect(followups[0]!.text).toContain('groupSlug: group-1')
-    expect(followups[0]!.text).toContain('Coder (id=bot-project')
+    // Minimal prompt: skill slug + skill_get only, no task/bot/project/rule dumps.
+    expect(followups[0]!.text).toContain('rock-task-dispatch')
+    expect(followups[0]!.text).toContain('skill_get')
+    expect(followups[0]!.text).not.toContain('task-1')
+    expect(followups[0]!.text).not.toContain('Do the project work')
+    expect(followups[0]!.text).not.toContain('group-1')
+    expect(followups[0]!.text).not.toContain('Coder')
+    expect(followups[0]!.text).not.toContain('Project A')
+    expect(followups[0]!.text).not.toContain('mode: "assign"')
 
     const calls = fetchMock.mock.calls as Array<[RequestInfo | URL, RequestInit | undefined]>
     const sessionRegistrations = calls
       .filter(([input, init]) => urlOf(input).endsWith('/sessions') && init?.method === 'POST')
       .map(([, init]) => JSON.parse(init?.body as string) as Record<string, unknown>)
     expect(sessionRegistrations).toHaveLength(1)
-    expect(sessionRegistrations[0]).toMatchObject({ employeeId: 'employee-a', agentBotId: 'assistant-a', sessionId: orchestration.sessionId })
+    expect(sessionRegistrations[0]).toMatchObject({ employeeId: 'employee-a', agentBotId: 'assistant-a', sessionId: dispatch.sessionId })
     expect(sessionRegistrations[0]).not.toHaveProperty('taskId')
 
-    // Single-flight: a second poll while the orchestration session is active does not relaunch.
+    // Single-flight: a second poll while the dispatch session is active does not relaunch.
     await controller.pollOrchestration()
     expect(creates).toHaveLength(1)
 
-    // The orchestration turn ends (assistant finished) → next poll may orchestrate again.
-    ctx.emit('session/event', { id: orchestration.sessionId } as Session, { type: 'turn/end', seq: 1, time: 0, data: { reason: { kind: 'completed' } } } as SessionEvent)
+    // The dispatch turn ends (assistant finished) → next poll may dispatch again.
+    ctx.emit('session/event', { id: dispatch.sessionId } as Session, { type: 'turn/end', seq: 1, time: 0, data: { reason: { kind: 'completed' } } } as SessionEvent)
     await controller.pollOrchestration()
     expect(creates).toHaveLength(2)
+  })
+
+  it('runs pending dispatch and bot-completed verification as independent single-flight sessions', async () => {
+    const tasks: TaskJson[] = [
+      pendingTask,
+      { ...pendingTask, id: 'task-2', title: 'Verify me', status: 'bot-completed', executorId: 'bot-project' },
+    ]
+    const { controller, ctx, creates, followups } = await mountController({
+      tasks,
+      claims: [{ agentBotId: 'bot-project', no: 'B0005', projectId: 'proj-a', model: 'bot-model' }],
+      assistants: [{ agentBotId: 'assistant-a', no: 'B9001', model: 'assistant-model' }],
+      bots: [],
+      autoAssignEnabled: true,
+    })
+
+    await controller.pollOrchestration()
+
+    expect(creates).toHaveLength(2)
+    const dispatch = creates.find(item => item.sessionId.startsWith('assistant-dispatch-'))
+    const verify = creates.find(item => item.sessionId.startsWith('assistant-verify-'))
+    expect(dispatch).toBeDefined()
+    expect(verify).toBeDefined()
+    expect(followups.find(item => item.sessionId === dispatch!.sessionId)!.text).toContain('rock-task-dispatch')
+    expect(followups.find(item => item.sessionId === verify!.sessionId)!.text).toContain('rock-task-verify')
+    expect(followups.find(item => item.sessionId === verify!.sessionId)!.text).not.toContain('task-2')
+    expect(followups.find(item => item.sessionId === verify!.sessionId)!.text).not.toContain('Verify me')
+
+    // Both slots are occupied: a second poll launches nothing new.
+    await controller.pollOrchestration()
+    expect(creates).toHaveLength(2)
+
+    // Ending the dispatch turn releases only the dispatch slot; verify stays single-flight.
+    ctx.emit('session/event', { id: dispatch!.sessionId } as Session, { type: 'turn/end', seq: 1, time: 0, data: { reason: { kind: 'completed' } } } as SessionEvent)
+    await controller.pollOrchestration()
+    expect(creates).toHaveLength(3)
+    const newDispatch = creates.slice(2).find(item => item.sessionId.startsWith('assistant-dispatch-'))
+    expect(newDispatch).toBeDefined()
+    expect(creates.filter(item => item.sessionId.startsWith('assistant-verify-'))).toHaveLength(1)
   })
 
   it('auto-launches the execution session for in-progress tasks with no active session', async () => {
@@ -351,11 +393,12 @@ describe('RockTasksController orchestration', () => {
     await controller.pollOrchestration()
 
     expect(creates).toHaveLength(1)
-    expect(creates[0]!.sessionId.startsWith('assistant-orchestration-')).toBe(true)
-    expect(followups[0]!.text).toContain('[bot-completed] Ship it')
-    expect(followups[0]!.text).toContain('includeEvents: true')
-    expect(followups[0]!.text).toContain('mode: "transition", status: "awaiting-review"')
-    expect(followups[0]!.text).toContain('mode: "reprocess"')
+    expect(creates[0]!.sessionId.startsWith('assistant-verify-')).toBe(true)
+    expect(followups[0]!.text).toContain('rock-task-verify')
+    expect(followups[0]!.text).toContain('skill_get')
+    expect(followups[0]!.text).not.toContain('Ship it')
+    expect(followups[0]!.text).not.toContain('includeEvents')
+    expect(followups[0]!.text).not.toContain('mode: "reprocess"')
 
     // Assistant verification fails → cloud reprocess keeps executorId and returns the task to in-progress.
     tasks.splice(0, tasks.length, { ...tasks[0]!, status: 'in-progress' })
@@ -364,9 +407,15 @@ describe('RockTasksController orchestration', () => {
 
     expect(creates).toHaveLength(2)
     const execution = creates[1]!
-    expect(execution.sessionId).not.toMatch(/^assistant-orchestration-/)
+    expect(execution.sessionId).not.toMatch(/^assistant-(dispatch|verify)-/)
     expect(execution.agentOptions).toMatchObject({ agentId: 'assistant-a', executionBotId: 'bot-project' })
     expect(followups[1]!.text).toContain('Ship it')
+
+    // Reprocess returns the task to bot-completed → verification may launch again (verify slot was released).
+    tasks.splice(0, tasks.length, { ...pendingTask, status: 'bot-completed', executorId: 'bot-project' })
+    await controller.pollOrchestration()
+    expect(creates).toHaveLength(3)
+    expect(creates[2]!.sessionId.startsWith('assistant-verify-')).toBe(true)
   })
 
   it('stops orchestrating once verification moves the task to awaiting-review', async () => {
@@ -401,7 +450,7 @@ describe('RockTasksController orchestration', () => {
     await vi.waitFor(() => {
       expect(creates.length).toBeGreaterThanOrEqual(1)
     }, { timeout: 2_000 })
-    expect(creates[0]!.sessionId.startsWith('assistant-orchestration-')).toBe(true)
+    expect(creates[0]!.sessionId.startsWith('assistant-dispatch-')).toBe(true)
   })
 
   it('does not auto-orchestrate when auto-assign is off (default)', async () => {

@@ -32,10 +32,13 @@ import type { ArchivedTaskSummary, RockOverview, TaskBot, TaskSummary, TaskWorkR
 import { foldOverview, type OverviewAdapterLog } from './overview.ts'
 import { botMayRunTask } from './project-token.ts'
 import {
-  ORCHESTRATION_SESSION_PREFIX,
-  buildOrchestrationPrompt,
-  orchestrationTasks,
+  DISPATCH_SESSION_PREFIX,
+  VERIFY_SESSION_PREFIX,
+  buildDispatchPrompt,
+  buildVerifyPrompt,
+  tasksAwaitingDispatch,
   tasksAwaitingLaunch,
+  tasksAwaitingVerification,
 } from './orchestration.ts'
 
 export type * from './types.ts'
@@ -86,7 +89,8 @@ export default class RockTasksController extends TypertRemoteService {
   private readonly config: Config
   private readonly records: TaskArchiveStore
   private projects: Array<{ id: string; name: string; slug?: string }> = []
-  private orchestrationSessionId: SessionId | undefined
+  private dispatchSessionId: SessionId | undefined
+  private verifySessionId: SessionId | undefined
   private orchestrationPolling = false
   private readonly taskSessions = new Map<string, SessionId>()
   private autoAssignEnabled = false
@@ -443,8 +447,9 @@ export default class RockTasksController extends TypertRemoteService {
   /**
    * Run one orchestration poll round (timer entrypoint; also callable directly for
    * diagnostics/tests). Auto-launches execution sessions for in-progress tasks that
-   * have no active session, then launches the exclusive-assistant orchestration
-   * session when pending/bot-completed tasks exist (single-flight).
+   * have no active session, then independently launches the exclusive-assistant
+   * dispatch session for pending tasks and the verification session for
+   * bot-completed tasks (each single-flight, neither blocks the other).
    */
   async pollOrchestration(): Promise<void> {
     if (this.orchestrationPolling) return
@@ -463,12 +468,14 @@ export default class RockTasksController extends TypertRemoteService {
         if (this.taskSessions.has(task.id)) continue
         await this.autoLaunchTaskSession(task)
       }
-      const pending = orchestrationTasks(tasks)
-      if (pending.length === 0) return
       // 自动化关闭：本轮不自动派发/核验，仅保留任务拉取与执行会话恢复。
       if (!this.autoAssignEnabled) return
-      if (this.orchestrationSessionId !== undefined) return
-      await this.launchOrchestration(pending)
+      if (tasksAwaitingDispatch(tasks).length > 0 && this.dispatchSessionId === undefined) {
+        await this.launchAssistantSession('dispatch')
+      }
+      if (tasksAwaitingVerification(tasks).length > 0 && this.verifySessionId === undefined) {
+        await this.launchAssistantSession('verify')
+      }
     } catch (error) {
       this.ctx.logger.warn(`rock-tasks: orchestration poll failed: ${messageOf(error)}`)
     } finally {
@@ -494,8 +501,8 @@ export default class RockTasksController extends TypertRemoteService {
     }
   }
 
-  /** Launch the single-flight exclusive-assistant orchestration session with the task prompt. */
-  private async launchOrchestration(tasks: TaskSummary[]): Promise<void> {
+  /** Launch the single-flight exclusive-assistant session for one orchestration phase. */
+  private async launchAssistantSession(kind: 'dispatch' | 'verify'): Promise<void> {
     const assistantId = this.resolveAssistantId()
     if (assistantId === undefined) {
       this.ctx.logger.warn('rock-tasks: no personal assistant claimed; skipping orchestration')
@@ -517,9 +524,12 @@ export default class RockTasksController extends TypertRemoteService {
     if (agentPresets === undefined) throw new Error('agentPresets service unavailable')
     if (agents === undefined) throw new Error('agents service unavailable')
 
-    const sessionId = brandString<SessionId>(`${ORCHESTRATION_SESSION_PREFIX}${randomUUID()}`)
+    const prefix = kind === 'dispatch' ? DISPATCH_SESSION_PREFIX : VERIFY_SESSION_PREFIX
+    const prompt = kind === 'dispatch' ? buildDispatchPrompt() : buildVerifyPrompt()
+    const sessionId = brandString<SessionId>(`${prefix}${randomUUID()}`)
     // Claim the single-flight slot before awaiting so overlapping polls cannot double-launch.
-    this.orchestrationSessionId = sessionId
+    if (kind === 'dispatch') this.dispatchSessionId = sessionId
+    else this.verifySessionId = sessionId
     try {
       const preset = await agentPresets.resolve(ASSISTANT_PRESET)
       await using scope = await agentPresets.acquireScope(preset.id)
@@ -545,18 +555,29 @@ export default class RockTasksController extends TypertRemoteService {
       if (cwd !== null) {
         await this.attachToWorkspace(String(sessionId), cwd)
       }
-      const bots = await this.listBots()
       handle.agent.followup(createUserMessage({
-        content: [{ type: 'text', text: buildOrchestrationPrompt({ tasks, bots, projects: this.listProjects() }) }],
+        content: [{ type: 'text', text: prompt }],
         source: { kind: 'user' },
       }))
-      this.ctx.logger.info(`rock-tasks: launched orchestration session ${String(sessionId)} for ${tasks.length} task(s)`)
+      this.ctx.logger.info(`rock-tasks: launched ${kind} session ${String(sessionId)}`)
       await this.registerSession(assistantId, String(sessionId)).catch((error: unknown) => {
-        this.ctx.logger.warn(`rock-tasks: orchestration session registration failed for ${String(sessionId)}: ${messageOf(error)}`)
+        this.ctx.logger.warn(`rock-tasks: ${kind} session registration failed for ${String(sessionId)}: ${messageOf(error)}`)
       })
     } catch (error) {
-      if (this.orchestrationSessionId === sessionId) this.orchestrationSessionId = undefined
-      this.ctx.logger.warn(`rock-tasks: orchestration launch failed: ${messageOf(error)}`)
+      this.clearOrchestrationSession(sessionId)
+      this.ctx.logger.warn(`rock-tasks: ${kind} launch failed: ${messageOf(error)}`)
+    }
+  }
+
+  /** Release whichever single-flight orchestration slot owns `sessionId`. */
+  private clearOrchestrationSession(sessionId: string): void {
+    if (this.dispatchSessionId !== undefined && sessionId === this.dispatchSessionId) {
+      this.dispatchSessionId = undefined
+      this.ctx.logger.info(`rock-tasks: dispatch session ended session=${sessionId}`)
+    }
+    if (this.verifySessionId !== undefined && sessionId === this.verifySessionId) {
+      this.verifySessionId = undefined
+      this.ctx.logger.info(`rock-tasks: verify session ended session=${sessionId}`)
     }
   }
 
@@ -574,10 +595,7 @@ export default class RockTasksController extends TypertRemoteService {
    */
   private trackActiveSession(sessionId: string, event: SessionEvent): void {
     if (event.type !== 'turn/end') return
-    if (this.orchestrationSessionId !== undefined && sessionId === this.orchestrationSessionId) {
-      this.orchestrationSessionId = undefined
-      this.ctx.logger.info(`rock-tasks: orchestration session ended session=${sessionId}`)
-    }
+    this.clearOrchestrationSession(sessionId)
   }
 
   /**
@@ -587,9 +605,7 @@ export default class RockTasksController extends TypertRemoteService {
    * {@link pollOrchestration} is the authoritative release point.
    */
   private forgetSession(sessionId: string): void {
-    if (this.orchestrationSessionId !== undefined && sessionId === this.orchestrationSessionId) {
-      this.orchestrationSessionId = undefined
-    }
+    this.clearOrchestrationSession(sessionId)
   }
 
   /** Fetch one employee-visible task from the cloud queue before dispatching it. */
