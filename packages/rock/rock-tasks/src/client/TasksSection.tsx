@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import {
-  Button, Checkbox, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular,
+  Button, Checkbox, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
   IconWarningTriangleOutlineRegular, Input, Menu, Modal, SegmentedTabs, StateDot, Tag, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { StateDotState, TagTone } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -174,9 +174,31 @@ function historyActorLabel(
   return entry.actorId !== undefined && entry.actorId !== '' ? entry.actorId : t('history.actor.unknown')
 }
 
-/** Status after one history operation, preferring `status` and falling back to `to` for older entries. */
+/** Status after one history operation, inferring older entries that carry no `status`. */
 function historyStatusAfter(entry: TaskHistoryEntry): string {
-  return entry.status !== undefined && entry.status !== '' ? entry.status : entry.to
+  if (entry.status !== undefined && entry.status !== '') return entry.status
+  switch (entry.action) {
+    case 'created':
+    case 'stalled-reassign': return 'pending'
+    case 'claimed':
+    case 'continued': return 'in-progress'
+    case 'submitted': return 'awaiting-review'
+    case 'bot-completed': return 'bot-completed'
+    case 'accepted':
+    case 'rejected': return 'done'
+    case 'cancelled': return 'cancelled'
+    default: return ''
+  }
+}
+
+/** Latest completion note: the newest `bot-completed` history entry with a non-empty note. */
+function completionNote(task: TaskSummary): string {
+  for (const entry of [...(task.history ?? [])].reverse()) {
+    if (entry.action === 'bot-completed' && entry.note !== undefined && entry.note.trim() !== '') {
+      return entry.note
+    }
+  }
+  return ''
 }
 
 /** Epoch ms for a task's creation time; 0 when absent or unparseable. */
@@ -651,6 +673,11 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
     { id: 'due', label: t('tasks.sort.due') },
   ]
 
+  const detailTitle = detailTarget === null
+    ? ''
+    : (detailTarget.number !== undefined && detailTarget.number !== '' ? detailTarget.number : (detailTarget.title || detailTarget.id))
+  const detailCompletionNote = detailTarget === null ? '' : completionNote(detailTarget)
+
   return (
     <div className={css.root}>
       <div className={css.toolbar}>
@@ -910,16 +937,23 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
         <Modal
           open
           onClose={() => { setDetailTarget(null) }}
-          title={detailTarget.number !== undefined && detailTarget.number !== '' ? detailTarget.number : (detailTarget.title || detailTarget.id)}
-          description={t('detail.description')}
-          closeLabel={t('run.cancel')}
-          className={css.detailModal ?? ''}
-          contentClassName={css.detailModalContent ?? ''}
-          footer={(
-            <Button variant="ghost" onClick={() => { setDetailTarget(null) }}>{t('run.cancel')}</Button>
-          )}
+          title={detailTitle}
+          headless
+          className={css.detailDrawer ?? ''}
         >
-          <div className={css.detail}>
+          <header className={css.drawerHeader}>
+            <h2 className={css.drawerTitle}>{detailTitle}</h2>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<IconCloseOutlineRegular size={14} />}
+              onClick={() => { setDetailTarget(null) }}
+              aria-label={t('detail.close')}
+            >
+              {t('detail.close')}
+            </Button>
+          </header>
+          <div className={css.drawerTabs}>
             <SegmentedTabs
               items={[
                 { value: 'basic', label: t('detail.tab.basic'), id: 'detail-tab-basic', panelId: 'detail-panel-basic' },
@@ -930,6 +964,8 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
               label={t('detail.tabs.label')}
               size="sm"
             />
+          </div>
+          <div className={css.drawerBody}>
             {detailTab === 'basic' ? (
               <div
                 role="tabpanel"
@@ -937,6 +973,16 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
                 aria-labelledby="detail-tab-basic"
                 className={css.detailPanel}
               >
+                <div className={css.detailBadges}>
+                  <Tag tone={typeTone(detailTarget.type)}>{typeLabel(t, detailTarget.type)}</Tag>
+                  <Tag tone={statusTone(detailTarget.status)}>{statusLabel(t, detailTarget.status)}</Tag>
+                  {detailTarget.isBlocked === true && <Tag tone="danger">{t('status.blocked')}</Tag>}
+                  {detailTarget.status === 'done' && detailTarget.resolution !== undefined && (
+                    <Tag tone={detailTarget.resolution === 'accepted' ? 'success' : 'danger'}>
+                      {detailTarget.resolution === 'accepted' ? t('resolution.accepted') : t('resolution.rejected')}
+                    </Tag>
+                  )}
+                </div>
                 <div className={css.detailGrid}>
                   <div className={css.detailField}>
                     <span className={css.detailFieldLabel}>{t('task.id')}</span>
@@ -986,16 +1032,10 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
                         : <span className={css.detailFieldValue}>{t('task.unspecified')}</span>}
                     </span>
                   </div>
-                  <div className={css.detailField}>
-                    <span className={css.detailFieldLabel}>{t('task.due')}</span>
-                    <span className={css.detailFieldValue}>
-                      {detailTarget.dueAt !== undefined ? formatDateTime(detailTarget.dueAt) : t('task.unspecified')}
-                    </span>
-                  </div>
-                  {detailTarget.createdAt !== undefined && (
+                  {detailTarget.dueAt !== undefined && (
                     <div className={css.detailField}>
-                      <span className={css.detailFieldLabel}>{t('task.created')}</span>
-                      <span className={css.detailFieldValue}>{formatDateTime(detailTarget.createdAt)}</span>
+                      <span className={css.detailFieldLabel}>{t('task.due')}</span>
+                      <span className={css.detailFieldValue}>{formatDateTime(detailTarget.dueAt)}</span>
                     </div>
                   )}
                   {detailTarget.isBlocked === true && detailTarget.blockReason !== undefined && (
@@ -1005,19 +1045,7 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
                     </div>
                   )}
                 </div>
-                <div className={css.detailTitleRow}>
-                  <h3 className={css.detailTitle}>{detailTarget.title || detailTarget.id}</h3>
-                  <div className={css.detailBadges}>
-                    <Tag tone={typeTone(detailTarget.type)}>{typeLabel(t, detailTarget.type)}</Tag>
-                    <Tag tone={statusTone(detailTarget.status)}>{statusLabel(t, detailTarget.status)}</Tag>
-                    {detailTarget.isBlocked === true && <Tag tone="danger">{t('status.blocked')}</Tag>}
-                    {detailTarget.status === 'done' && detailTarget.resolution !== undefined && (
-                      <Tag tone={detailTarget.resolution === 'accepted' ? 'success' : 'danger'}>
-                        {detailTarget.resolution === 'accepted' ? t('resolution.accepted') : t('resolution.rejected')}
-                      </Tag>
-                    )}
-                  </div>
-                </div>
+                <h3 className={css.detailTitle}>{detailTarget.title || detailTarget.id}</h3>
                 <p className={css.detailDesc}>
                   {detailTarget.description !== '' ? detailTarget.description : t('detail.noDescription')}
                 </p>
@@ -1029,6 +1057,12 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
                         <span key={skill.id} className={css.cardSkill}>{skill.name}</span>
                       ))}
                     </span>
+                  </div>
+                )}
+                {detailCompletionNote !== '' && (
+                  <div className={css.detailCompletion}>
+                    <h3 className={css.detailCompletionTitle}>{t('detail.completionNote')}</h3>
+                    <p className={css.detailCompletionBody}>{detailCompletionNote}</p>
                   </div>
                 )}
               </div>
@@ -1047,11 +1081,11 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
                       <span role="columnheader">{t('detail.tracking.operation')}</span>
                       <span role="columnheader">{t('detail.tracking.statusAfter')}</span>
                       <span role="columnheader">{t('detail.tracking.time')}</span>
-                      <span role="columnheader">{t('detail.tracking.note')}</span>
                     </div>
                     <ol className={css.historyList} role="rowgroup">
                       {[...detailTarget.history].reverse().map((entry, index) => {
                         const statusAfter = historyStatusAfter(entry)
+                        const note = entry.note ?? ''
                         return (
                           <li key={`${entry.at}-${index}`} className={css.historyRow} role="row">
                             <span role="cell" className={css.historyOperation}>
@@ -1070,9 +1104,12 @@ export function TasksSection({ t, remote }: TasksSectionProps): ReactElement {
                             <span role="cell" className={css.historyTime}>
                               {formatDateTime(entry.at) || '—'}
                             </span>
-                            <span role="cell" className={css.historyNote}>
-                              {entry.note !== undefined && entry.note !== '' ? entry.note : '—'}
-                            </span>
+                            {note !== '' && (
+                              <span role="cell" className={css.historyNote}>
+                                <span className={css.historyNoteLabel}>{t('detail.tracking.note')}</span>
+                                {note}
+                              </span>
+                            )}
                           </li>
                         )
                       })}

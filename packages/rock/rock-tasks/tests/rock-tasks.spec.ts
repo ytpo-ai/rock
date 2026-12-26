@@ -44,7 +44,7 @@ describe('taskFrom', () => {
 })
 
 describe('summaryFrom number, tags, and history', () => {
-  it('parses number, tags, and status-bearing history entries', () => {
+  it('parses number, tags, and status-bearing history entries without from/to', () => {
     const task = summaryFrom({
       id: 't1',
       type: 'task',
@@ -56,8 +56,6 @@ describe('summaryFrom number, tags, and history', () => {
       tags: ['backend', 'urgent', '', 42],
       history: [
         {
-          from: 'pending',
-          to: 'in-progress',
           action: 'assigned',
           at: '2026-12-24T01:00:00.000Z',
           source: 'human-api',
@@ -73,7 +71,8 @@ describe('summaryFrom number, tags, and history', () => {
           at: '2026-12-24T02:00:00.000Z',
           status: 'bot-completed',
         },
-        { from: 'pending', action: 'missing-to', at: '2026-12-24T03:00:00.000Z' },
+        { action: 'missing-at' },
+        { at: '2026-12-24T03:00:00.000Z' },
         null,
         'not-an-object',
       ],
@@ -90,8 +89,6 @@ describe('summaryFrom number, tags, and history', () => {
       tags: ['backend', 'urgent'],
       history: [
         {
-          from: 'pending',
-          to: 'in-progress',
           action: 'assigned',
           at: '2026-12-24T01:00:00.000Z',
           source: 'human-api',
@@ -101,8 +98,6 @@ describe('summaryFrom number, tags, and history', () => {
           status: 'in-progress',
         },
         {
-          from: 'in-progress',
-          to: 'bot-completed',
           action: 'bot-completed',
           at: '2026-12-24T02:00:00.000Z',
           status: 'bot-completed',
@@ -111,7 +106,7 @@ describe('summaryFrom number, tags, and history', () => {
     })
   })
 
-  it('accepts old history entries without status and omits malformed optional fields', () => {
+  it('accepts old history entries with legacy from/to and without status, omitting malformed optional fields', () => {
     const task = summaryFrom({
       id: 't2',
       type: 'task',
@@ -144,8 +139,6 @@ describe('summaryFrom number, tags, and history', () => {
       executorId: '',
       history: [
         {
-          from: 'pending',
-          to: 'pending',
           action: 'created',
           at: '2026-12-24T01:00:00.000Z',
           actorId: '',
